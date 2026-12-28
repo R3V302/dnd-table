@@ -1,0 +1,27 @@
+# Keeps the table running, also after a crash or a reboot.
+# Goes in /etc/systemd/system/dnd-table.service
+
+[Unit]
+Description=D&D table
+After=network.target
+
+[Service]
+User=dnd
+ExecStart=/opt/dnd-table/dnd-table -data /var/lib/dnd-table
+Environment=HOST=127.0.0.1
+Environment=PORT=8420
+Restart=on-failure
+RestartSec=2
+
+# The game is saved here. systemd makes the folder and gives it to the dnd user.
+StateDirectory=dnd-table
+StateDirectoryMode=0700
+
+# It can't change anything else on the server.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
