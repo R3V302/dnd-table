@@ -2,3 +2,6 @@ node_modules/
 data/
 /dnd-table
 /dnd-table.exe
+*.patch
+*.rej
+*.orig
