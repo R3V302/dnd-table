@@ -1,0 +1,22 @@
+--- access.go	2026-12-28 23:28:29.567990593 +0100
++++ access.go	2026-12-28 23:28:29.572600719 +0100
+@@ -34,6 +34,7 @@
+ func (token *Token) keepSecretFields(before Token) {
+ 	token.Hidden = before.Hidden
+ 	token.CharacterID = before.CharacterID
++	token.Size = before.Size
+ 	token.Name = before.Name
+ }
+ 
+@@ -58,6 +59,11 @@
+ 			item = character
+ 			canSee = func(p *Player) bool { return t.canSeeCharacter(p, character) }
+ 		}
++	case "monsters":
++		if monster, found := t.room.Monsters[id]; found {
++			item = monster
++			canSee = func(p *Player) bool { return p.dm } // these are the real numbers
++		}
+ 	}
+ 
+ 	for _, p := range t.players {

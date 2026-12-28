@@ -1,0 +1,1848 @@
+diff -ruN -x app.js a/README.md b/README.md
+--- a/README.md	2026-12-28 22:32:42.890677467 +0100
++++ b/README.md	2026-12-28 22:32:44.106998483 +0100
+@@ -22,10 +22,24 @@
+ | To do this | Do this |
+ | --- | --- |
+ | Move the view | Drag an empty part of the map. With the middle mouse button it works anywhere, also while digging. |
+-| Zoom | Scroll, or pinch on a trackpad |
++| Zoom | Scroll, pinch on a trackpad, or press + and - |
+ | Select several tokens (DM) | Shift-click them, or hold Shift and drag a box around them |
+ | Clear the selection | Click an empty part of the map |
+ 
++## Vision
++
++The DM's "Limit players' vision" box makes the dungeon dark. Players then see only what their own character can see, and rock blocks the view. On the character sheet, tick **Darkvision** or **Carrying a light**. A light also helps friends who can see the lit squares. Explored rooms stay on the map in shadow, without the monsters in them.
++
++The DM always sees everything, with a light shade over the squares that no player sees right now.
++
++With a picture as the map, the server doesn't know where the walls are. Distance and light still count, but walls don't block. The picture is also sent whole, so somebody looking inside their browser could find it. On maps you dig yourself, undiscovered rooms are never sent.
++
++## Turns and movement
++
++"Start combat" rolls initiative for every token on the map. Change a number if you rolled real dice. Players can then move only on their own turn, and only as far as their speed. Dash adds their speed once more. The DM can always move anything.
++
++Click a character to see where it can walk. Outside combat, players can move freely, but not through rock.
++
+ ## Work on it
+ 
+ You also need [Node.js](https://nodejs.org) 18 or newer, which is only used to turn TypeScript into JavaScript. Run `npm install` once, then keep two terminals open:
+@@ -61,6 +75,8 @@
+ | --- | --- |
+ | `table.go` | Every change to the game. Start reading here, at `handle()`. |
+ | `access.go` | Who may see and change what |
++| `vision.go` | What each player can see |
++| `combat.go` | Turns, and how far a character can walk |
+ | `types.go` | What a token and a character can have, and their limits |
+ | `connection.go` | One WebSocket connection per player |
+ | `store.go` | Saves and loads the game |
+@@ -69,6 +85,8 @@
+ | `web/src/net.ts` | The browser's side of the connection |
+ | `web/src/map.ts` | The map and tokens |
+ | `web/src/camera.ts` | Moving the view, zooming and the selection box |
++| `web/src/movement.ts` | How far a token can walk, for showing it on the map |
++| `web/src/turns.ts` | The bar with everybody's turns |
+ | `web/src/sheet.ts` | The character sheet and its rules |
+ 
+ Nothing checks that `types.go` and `types.ts` match, so change them together.
+diff -ruN -x app.js a/access.go b/access.go
+--- a/access.go	2026-12-28 22:32:42.889726291 +0100
++++ b/access.go	2026-12-28 22:32:44.106442680 +0100
+@@ -3,9 +3,13 @@
+ // Who may see and change what. This is the only file that decides, so if you
+ // wonder "could a player do that?", the answer is here.
+ 
+-// canSeeToken: players never hear about hidden tokens, unless it's their own.
++// canSeeToken: players never hear about hidden tokens, or about tokens in the
++// dark when vision is limited. They always see their own.
+ func (t *Table) canSeeToken(p *Player, token *Token) bool {
+-	return p.dm || !token.Hidden || t.ownsToken(p, token)
++	if p.dm || t.ownsToken(p, token) {
++		return true
++	}
++	return !token.Hidden && (!t.room.Map.Vision || t.inSight(p, token))
+ }
+ 
+ // canSeeCharacter: sheets that belong to nobody are the DM's secret.
+@@ -37,7 +41,8 @@
+ // player's "knows" list says what their browser has, so a token that becomes
+ // visible arrives as new, and one that becomes hidden disappears.
+ //
+-// Everything about tokens and characters must be sent through here.
++// Everything about tokens and characters must be sent through here. With nil
++// fields, it only makes things appear or disappear.
+ func (t *Table) tell(collection, id string, fields any, by string) {
+ 	var item any
+ 	var canSee func(p *Player) bool
+@@ -61,6 +66,8 @@
+ 		case visible && !p.knows[id]:
+ 			p.knows[id] = true
+ 			p.sendObject(object{"type": "added", "collection": collection, "item": item, "by": by})
++		case visible && fields == nil:
++			// Nothing new for them.
+ 		case visible:
+ 			p.sendObject(object{"type": "updated", "collection": collection, "id": id, "fields": fields, "by": by})
+ 		case p.knows[id]:
+diff -ruN -x app.js a/access_test.go b/access_test.go
+--- a/access_test.go	2026-12-28 22:32:42.889791263 +0100
++++ b/access_test.go	2026-12-28 22:32:44.106456635 +0100
+@@ -10,7 +10,7 @@
+ func sit(table *Table, personID string) *Player {
+ 	p := &Player{
+ 		id: "tab-" + personID, name: personID, personID: personID, dm: personID == "",
+-		knows: map[string]bool{}, outbox: make(chan []byte, 256),
++		knows: map[string]bool{}, last: map[string]string{}, outbox: make(chan []byte, 256),
+ 	}
+ 	table.sitDown(p)
+ 	return p
+@@ -76,7 +76,7 @@
+ func TestPlayersOnlyChangeTheirOwnThings(t *testing.T) {
+ 	table, _ := testTable()
+ 	table.room.Characters["hero"].OwnerID = "sam"
+-	table.room.Tokens["hero-token"] = &Token{ID: "hero-token", CharacterID: "hero", Name: "Hero", Size: 1}
++	table.room.Tokens["hero-token"] = &Token{ID: "hero-token", CharacterID: "hero", Name: "Hero", Size: 1, X: 3, Y: 3}
+ 	sam, alex := sit(table, "sam"), sit(table, "alex")
+ 	hero, token := table.room.Characters["hero"], table.room.Tokens["hero-token"]
+ 
+@@ -86,7 +86,7 @@
+ 	table.handle(Message{Type: "remove", Collection: "characters", ID: "hero"}, alex)
+ 	table.handle(Message{Type: "add", Collection: "tokens", Fields: json.RawMessage(`{"name":"Dragon"}`)}, sam)
+ 	table.handle(Message{Type: "carve", Cells: []string{"0,0"}, Open: true}, sam)
+-	if hero.HP != 10 || token.X != 0 || table.room.Tokens["goblin"].X != 0 ||
++	if hero.HP != 10 || token.X != 3 || table.room.Tokens["goblin"].X != 0 ||
+ 		table.room.Characters["hero"] == nil || len(table.room.Tokens) != 2 {
+ 		t.Error("a player changed something that isn't theirs")
+ 	}
+@@ -97,8 +97,8 @@
+ 	}
+ 
+ 	table.handle(update("characters", "hero", `{"hp":4,"ownerId":"alex"}`), sam)
+-	table.handle(update("tokens", "hero-token", `{"x":3,"hidden":true}`), sam)
+-	if hero.HP != 4 || token.X != 3 {
++	table.handle(update("tokens", "hero-token", `{"x":4,"hidden":true}`), sam)
++	if hero.HP != 4 || token.X != 4 {
+ 		t.Error("sam could not change his own character")
+ 	}
+ 	if hero.OwnerID != "sam" || token.Hidden {
+diff -ruN -x app.js a/combat.go b/combat.go
+--- a/combat.go	1970-01-01 01:00:00.000000000 +0100
++++ b/combat.go	2026-12-28 22:32:44.106471060 +0100
+@@ -0,0 +1,286 @@
++package main
++
++// Turns, and how far a character can walk.
++
++import (
++	"math/rand/v2"
++	"slices"
++)
++
++const feetPerSquare = 5
++
++type Combat struct {
++	Round  int      `json:"round"`
++	TurnOf string   `json:"turnOf"` // id of the token whose turn it is
++	Moved  int      `json:"moved"`  // feet walked this turn
++	Dashed int      `json:"dashed"` // extra feet from dashing this turn
++	Order  []*Entry `json:"order"`  // highest initiative first
++}
++
++type Entry struct {
++	TokenID    string `json:"tokenId"`
++	Initiative int    `json:"initiative"`
++}
++
++func (t *Table) startCombat() {
++	if t.room.Combat != nil || len(t.room.Tokens) == 0 {
++		return
++	}
++	t.room.Combat = &Combat{Round: 1}
++	for id := range t.room.Tokens {
++		t.joinCombat(id)
++	}
++	t.room.Combat.TurnOf = t.room.Combat.Order[0].TokenID
++}
++
++// joinCombat rolls initiative for a token and gives it a place in the order.
++func (t *Table) joinCombat(tokenID string) {
++	roll := rand.IntN(20) + 1
++	if c, found := t.room.Characters[t.room.Tokens[tokenID].CharacterID]; found {
++		roll += modifier(c.Dex)
++	}
++	t.room.Combat.Order = append(t.room.Combat.Order, &Entry{TokenID: tokenID, Initiative: roll})
++	t.room.Combat.sort()
++}
++
++func (c *Combat) sort() {
++	slices.SortStableFunc(c.Order, func(a, b *Entry) int { return b.Initiative - a.Initiative })
++}
++
++func modifier(score int) int {
++	return score/2 - 5 // Go rounds down here, because scores are never negative
++}
++
++func (t *Table) nextTurn() {
++	c := t.room.Combat
++	place := slices.IndexFunc(c.Order, func(e *Entry) bool { return e.TokenID == c.TurnOf })
++	if place++; place >= len(c.Order) {
++		place = 0
++		c.Round++
++	}
++	c.TurnOf = c.Order[place].TokenID
++	c.Moved, c.Dashed = 0, 0
++}
++
++func (t *Table) leaveCombat(tokenID string) {
++	c := t.room.Combat
++	if c == nil {
++		return
++	}
++	if c.TurnOf == tokenID && len(c.Order) > 1 {
++		t.nextTurn()
++	}
++	c.Order = slices.DeleteFunc(c.Order, func(e *Entry) bool { return e.TokenID == tokenID })
++	if len(c.Order) == 0 {
++		t.room.Combat = nil
++	}
++}
++
++// combatMessage handles everything the turn bar can do.
++func (t *Table) combatMessage(m Message, from *Player) {
++	c := t.room.Combat
++	if m.Type == "startCombat" {
++		if from.dm {
++			t.startCombat()
++		}
++	} else if c != nil {
++		turnToken := t.room.Tokens[c.TurnOf]
++		theirTurn := turnToken != nil && t.canEditToken(from, turnToken)
++		switch m.Type {
++		case "endCombat":
++			if from.dm {
++				t.room.Combat = nil
++			}
++		case "nextTurn":
++			// The browser says whose turn it wants to end, so that a double
++			// click, or two people clicking at once, can't skip somebody.
++			if theirTurn && m.ID == c.TurnOf {
++				t.nextTurn()
++			}
++		case "dash":
++			if theirTurn && m.ID == c.TurnOf {
++				if character := t.room.Characters[turnToken.CharacterID]; character != nil {
++					c.Dashed += character.Speed
++				}
++			}
++		case "leaveCombat":
++			if from.dm {
++				t.leaveCombat(m.ID)
++			}
++		case "setInitiative":
++			token := t.room.Tokens[m.ID]
++			if token == nil || !t.canEditToken(from, token) {
++				return
++			}
++			for _, entry := range c.Order {
++				if entry.TokenID == m.ID {
++					entry.Initiative = clamp(m.Value, -20, 99)
++				}
++			}
++			c.sort()
++		}
++	}
++	t.changed = true
++	t.sendCombat()
++}
++
++// sendCombat tells each player about the turns they may know of. A monster they
++// can't see is left out of the list, even when it's that monster's turn.
++func (t *Table) sendCombat() {
++	for _, p := range t.players {
++		p.sendIfNew("combat", object{"type": "combat", "combat": t.combatFor(p)})
++	}
++}
++
++func (t *Table) combatFor(p *Player) any {
++	c := t.room.Combat
++	if c == nil {
++		return nil
++	}
++	order := []object{}
++	turnOf, moved, dashed := "", 0, 0
++	for _, entry := range c.Order {
++		token := t.room.Tokens[entry.TokenID]
++		if token == nil || !t.knowsOf(p, token) {
++			continue
++		}
++		order = append(order, object{
++			"tokenId": entry.TokenID, "initiative": entry.Initiative,
++			"name": t.nameFor(p, token), "canEdit": t.canEditToken(p, token),
++		})
++		if entry.TokenID == c.TurnOf {
++			turnOf, moved, dashed = c.TurnOf, c.Moved, c.Dashed
++		}
++	}
++	return object{"round": c.Round, "turnOf": turnOf, "moved": moved, "dashed": dashed, "order": order}
++}
++
++// knowsOf: you always know your friends are in the fight, even in the dark.
++func (t *Table) knowsOf(p *Player, token *Token) bool {
++	c, found := t.room.Characters[token.CharacterID]
++	friend := found && c.OwnerID != "" && !token.Hidden
++	return friend || t.canSeeToken(p, token)
++}
++
++func (t *Table) nameFor(p *Player, token *Token) string {
++	if c, found := t.room.Characters[token.CharacterID]; found && c.Name != "" && t.canSeeCharacter(p, c) {
++		return c.Name
++	}
++	return token.Name
++}
++
++// ---------- Walking ----------
++
++type step struct{ x, y int }
++
++// route finds the shortest way for a token to walk to a square, without going
++// through rock. It returns every square on the way, or nil if there is no way.
++//
++// It spreads out from the start like water, one step at a time, and writes
++// down where each square was reached from. (This is a breadth-first search.)
++func (g Ground) route(token *Token, toX, toY int) []step {
++	start, goal := step{token.X, token.Y}, step{toX, toY}
++	from := map[step]step{start: start}
++	queue := []step{start}
++	for len(queue) > 0 {
++		here := queue[0]
++		queue = queue[1:]
++		if here == goal {
++			path := []step{}
++			for here != start {
++				path = append(path, here)
++				here = from[here]
++			}
++			slices.Reverse(path)
++			return path
++		}
++		for dy := -1; dy <= 1; dy++ {
++			for dx := -1; dx <= 1; dx++ {
++				next := step{here.x + dx, here.y + dy}
++				if _, seen := from[next]; seen || !g.fits(next.x, next.y, token.Size) {
++					continue
++				}
++				// No squeezing diagonally past the corner of a wall.
++				if dx != 0 && dy != 0 &&
++					(!g.fits(here.x+dx, here.y, token.Size) || !g.fits(here.x, here.y+dy, token.Size)) {
++					continue
++				}
++				from[next] = here
++				queue = append(queue, next)
++			}
++		}
++	}
++	return nil
++}
++
++func (g Ground) fits(x, y, size int) bool {
++	for j := y; j < y+size; j++ {
++		for i := x; i < x+size; i++ {
++			if !g.isOpen(i, j) {
++				return false
++			}
++		}
++	}
++	return true
++}
++
++// walk checks a player's move, and takes the feet from their turn. It returns
++// false if the move isn't allowed. The DM may put tokens anywhere, so this is
++// only for players.
++func (t *Table) walk(token *Token, toX, toY int) bool {
++	path := newGround(t.room.Map).route(token, toX, toY)
++	if path == nil {
++		return false
++	}
++	if c := t.room.Combat; c != nil && t.isInCombat(token.ID) {
++		feet := len(path) * feetPerSquare
++		speed := t.room.Characters[token.CharacterID].Speed
++		if c.TurnOf != token.ID || c.Moved+feet > speed+c.Dashed {
++			return false
++		}
++		c.Moved += feet
++	}
++	// Look around at every step, so you notice the rooms you walk past.
++	if t.room.Map.Vision {
++		for _, s := range path {
++			token.X, token.Y = s.x, s.y
++			t.updateSights()
++		}
++	}
++	return true
++}
++
++func (t *Table) isInCombat(tokenID string) bool {
++	return slices.ContainsFunc(t.room.Combat.Order, func(e *Entry) bool { return e.TokenID == tokenID })
++}
++
++// arrive finds a place for a character that a player puts on the map: next to a
++// friend if there is one, and never inside rock or on top of somebody.
++func (t *Table) arrive(token *Token) {
++	for _, other := range t.room.Tokens {
++		if c := t.room.Characters[other.CharacterID]; c != nil && c.OwnerID != "" && !other.Hidden {
++			token.X, token.Y = other.X, other.Y
++			break
++		}
++	}
++	ground := newGround(t.room.Map)
++	best, bestAway := step{token.X, token.Y}, 1e9
++	for y := 0; y < ground.rows; y++ {
++		for x := 0; x < ground.cols; x++ {
++			away := distance(token.X, token.Y, x, y)
++			if away < bestAway && ground.fits(x, y, token.Size) && !t.isTaken(x, y) {
++				best, bestAway = step{x, y}, away
++			}
++		}
++	}
++	token.X, token.Y = best.x, best.y
++}
++
++func (t *Table) isTaken(x, y int) bool {
++	for _, token := range t.room.Tokens {
++		if x >= token.X && x < token.X+token.Size && y >= token.Y && y < token.Y+token.Size {
++			return true
++		}
++	}
++	return false
++}
+diff -ruN -x app.js a/connection.go b/connection.go
+--- a/connection.go	2026-12-28 22:32:42.889846028 +0100
++++ b/connection.go	2026-12-28 22:32:44.106486625 +0100
+@@ -27,11 +27,22 @@
+ 	name     string
+ 	personID string // which Person this is, or empty for the DM
+ 	dm       bool
+-	knows    map[string]bool // ids of the tokens and characters it has been sent
++	knows    map[string]bool   // ids of the tokens and characters it has been sent
++	last     map[string]string // the latest map and turns it was sent
+ 	conn     *websocket.Conn
+ 	outbox   chan []byte
+ }
+ 
++// sendIfNew sends a map or combat message, unless it's the same as last time.
++func (p *Player) sendIfNew(kind string, message object) {
++	data, _ := json.Marshal(message)
++	if p.last[kind] == string(data) {
++		return
++	}
++	p.last[kind] = string(data)
++	p.sendObject(message)
++}
++
+ // sendObject queues a message. If the queue is full, the connection is stuck,
+ // so we drop it. The browser reconnects and gets the whole game again.
+ func (p *Player) sendObject(message any) {
+@@ -76,7 +87,7 @@
+ 	}
+ 
+ 	player := &Player{
+-		id: newID(), name: "DM", dm: dm, knows: map[string]bool{},
++		id: newID(), name: "DM", dm: dm, knows: map[string]bool{}, last: map[string]string{},
+ 		conn: conn, outbox: make(chan []byte, 256),
+ 	}
+ 	go player.write()
+@@ -163,6 +174,8 @@
+ 	t.mu.Lock()
+ 	defer t.mu.Unlock()
+ 
++	t.updateSights()
++
+ 	// Only put in what this player is allowed to see.
+ 	tokens := map[string]*Token{}
+ 	for id, token := range t.room.Tokens {
+@@ -180,7 +193,8 @@
+ 	}
+ 	p.sendObject(object{
+ 		"type": "welcome", "you": p.id, "personId": p.personID, "dm": p.dm,
+-		"map": t.room.Map, "tokens": tokens, "characters": characters,
++		"map": t.mapFor(p), "tokens": tokens, "characters": characters,
++		"combat": t.combatFor(p),
+ 	})
+ 	t.players = append(t.players, p)
+ 	t.sendPlayers()
+diff -ruN -x app.js a/main.go b/main.go
+--- a/main.go	2026-12-28 22:32:42.889920440 +0100
++++ b/main.go	2026-12-28 22:32:44.106502850 +0100
+@@ -124,5 +124,6 @@
+ 		return
+ 	}
+ 	t.room.Map.Image = &MapImage{ID: newID(), Type: kind}
++	t.room.Map.Explored = nil
+ 	t.mapChanged()
+ }
+diff -ruN -x app.js a/store.go b/store.go
+--- a/store.go	2026-12-28 22:32:42.890054834 +0100
++++ b/store.go	2026-12-28 22:32:44.106520032 +0100
+@@ -70,6 +70,9 @@
+ 	for _, character := range t.room.Characters {
+ 		character.tidy()
+ 	}
++	if c := t.room.Combat; c != nil && len(c.Order) == 0 {
++		t.room.Combat = nil
++	}
+ 	t.changed = true
+ 	return t, t.save()
+ }
+diff -ruN -x app.js a/table.go b/table.go
+--- a/table.go	2026-12-28 22:32:42.890149127 +0100
++++ b/table.go	2026-12-28 22:32:44.106533021 +0100
+@@ -21,6 +21,9 @@
+ 	players []*Player
+ 	changed bool // true when there is something to save
+ 	dataDir string
++
++	sights     map[string]Sight // what each person sees, by person id
++	partySight Sight            // what the whole party sees together
+ }
+ 
+ // Message is anything a browser can send. Each type uses only some fields.
+@@ -40,6 +43,9 @@
+ 
+ 	Cols int `json:"cols"` // resizeMap
+ 	Rows int `json:"rows"`
++
++	On    bool `json:"on"`    // setVision
++	Value int  `json:"value"` // setInitiative
+ }
+ 
+ // object is a shorter way to write a JSON object.
+@@ -57,6 +63,8 @@
+ 		t.update(m, from)
+ 	case "remove":
+ 		t.remove(m, from)
++	case "startCombat", "endCombat", "nextTurn", "dash", "leaveCombat", "setInitiative":
++		t.combatMessage(m, from)
+ 	}
+ 
+ 	// The map belongs to the DM.
+@@ -68,8 +76,15 @@
+ 		t.carve(m.Cells, m.Open)
+ 	case "resizeMap":
+ 		t.resizeMap(m.Cols, m.Rows)
++	case "setVision":
++		t.room.Map.Vision = m.On
++		t.mapChanged()
++	case "forgetExplored":
++		t.room.Map.Explored = nil
++		t.mapChanged()
+ 	case "removeImage":
+ 		t.room.Map.Image = nil
++		t.room.Map.Explored = nil
+ 		t.mapChanged()
+ 	}
+ }
+@@ -91,7 +106,13 @@
+ 			token.Hidden = false
+ 		}
+ 		token.tidy(t.room.Map)
++		if !from.dm {
++			t.arrive(&token)
++		}
+ 		t.room.Tokens[id] = &token
++		if t.room.Combat != nil {
++			t.joinCombat(id)
++		}
+ 	case "characters":
+ 		character := newCharacter()
+ 		if len(t.room.Characters) >= maxItems || json.Unmarshal(m.Fields, &character) != nil {
+@@ -106,6 +127,7 @@
+ 	}
+ 	t.changed = true
+ 	t.tell(m.Collection, id, nil, from.id)
++	t.look()
+ }
+ 
+ func (t *Table) isOnMap(characterID string) bool {
+@@ -137,8 +159,14 @@
+ 				next.keepSecretFields(*token)
+ 			}
+ 			next.tidy(t.room.Map)
++			moved := next.X != token.X || next.Y != token.Y
++			if moved && !from.dm && !t.walk(token, next.X, next.Y) {
++				t.refuse(m, token, from)
++				return
++			}
+ 			*token = next
+ 		}
++		t.look()
+ 		t.tell(m.Collection, m.ID, pick(token, m.Fields), from.id)
+ 
+ 	case "characters":
+@@ -165,14 +193,7 @@
+ 		}
+ 		t.tell(m.Collection, m.ID, pick(character, m.Fields), from.id)
+ 
+-		// A new owner may see the character's token, and the old one may not.
+-		if character.OwnerID != oldOwner {
+-			for id, token := range t.room.Tokens {
+-				if token.CharacterID == character.ID {
+-					t.tell("tokens", id, object{}, "")
+-				}
+-			}
+-		}
++		t.look() // a new owner, a torch or darkvision changes who sees what
+ 	default:
+ 		return
+ 	}
+@@ -208,6 +229,7 @@
+ 		}
+ 		delete(t.room.Characters, m.ID)
+ 		t.tell("characters", m.ID, nil, from.id)
++		t.look()
+ 	default:
+ 		return
+ 	}
+@@ -215,8 +237,10 @@
+ }
+ 
+ func (t *Table) removeToken(id string) {
++	t.leaveCombat(id)
+ 	delete(t.room.Tokens, id)
+ 	t.tell("tokens", id, nil, "")
++	t.look()
+ }
+ 
+ // carve opens squares up, or fills them with rock.
+@@ -226,11 +250,8 @@
+ 		floor[cell] = true
+ 	}
+ 	for _, cell := range cells {
+-		var x, y int
+-		if _, err := fmt.Sscanf(cell, "%d,%d", &x, &y); err != nil {
+-			continue
+-		}
+-		if x < 0 || y < 0 || x >= t.room.Map.Cols || y >= t.room.Map.Rows {
++		x, y, ok := parseCell(cell)
++		if !ok || x >= t.room.Map.Cols || y >= t.room.Map.Rows {
+ 			continue
+ 		}
+ 		key := fmt.Sprintf("%d,%d", x, y)
+@@ -264,7 +285,7 @@
+ 
+ func (t *Table) mapChanged() {
+ 	t.changed = true
+-	t.broadcast(object{"type": "map", "map": t.room.Map})
++	t.look()
+ }
+ 
+ // broadcast sends the same message to everyone. Only use it for things that
+diff -ruN -x app.js a/types.go b/types.go
+--- a/types.go	2026-12-28 22:32:42.890275497 +0100
++++ b/types.go	2026-12-28 22:32:44.106561903 +0100
+@@ -34,6 +34,9 @@
+ 	MaxHP int `json:"maxHp"`
+ 	Speed int `json:"speed"`
+ 
++	Darkvision bool `json:"darkvision"`
++	Light      bool `json:"light"` // carries a torch or something like it
++
+ 	Str int `json:"str"`
+ 	Dex int `json:"dex"`
+ 	Con int `json:"con"`
+@@ -57,6 +60,9 @@
+ 	Rows  int       `json:"rows"`
+ 	Floor []string  `json:"floor"` // open squares, written as "x,y"
+ 	Image *MapImage `json:"image"` // nil when there is no picture
++
++	Vision   bool     `json:"vision"`   // players only see what their character sees
++	Explored []string `json:"explored"` // squares the party has seen
+ }
+ 
+ type MapImage struct {
+@@ -79,6 +85,7 @@
+ 	Map        Map                   `json:"map"`
+ 	Tokens     map[string]*Token     `json:"tokens"`
+ 	Characters map[string]*Character `json:"characters"`
++	Combat     *Combat               `json:"combat"` // nil when nobody is fighting
+ }
+ 
+ func newToken() Token {
+diff -ruN -x app.js a/vision.go b/vision.go
+--- a/vision.go	1970-01-01 01:00:00.000000000 +0100
++++ b/vision.go	2026-12-28 22:32:44.106577115 +0100
+@@ -0,0 +1,334 @@
++package main
++
++// What each player can see when the DM turns on limited vision.
++//
++// The dungeon is dark. A square is visible to a character when both are true:
++//   - no rock is in the way
++//   - it is lit by somebody's light, or within the character's darkvision
++//
++// Squares the party has seen before are remembered, and shown in shadow.
++
++import (
++	"fmt"
++	"math"
++)
++
++// Distances in squares. One square is 5 feet.
++const (
++	brightLight = 4  // a torch shines brightly for 20 feet
++	dimLight    = 8  // and dimly for another 20
++	darkvision  = 12 // 60 feet
++	inTheDark   = 1  // with neither, you only notice what is right next to you
++)
++
++// How well a square is seen. These numbers are sent to the browser.
++const (
++	unknown    = 0
++	remembered = 1
++	seenDim    = 2
++	seenBright = 3
++)
++
++// Sight says how well each square is seen, by position: sight[y][x].
++type Sight [][]byte
++
++func newSight(m Map) Sight {
++	s := make(Sight, m.Rows)
++	for y := range s {
++		s[y] = make([]byte, m.Cols)
++	}
++	return s
++}
++
++func (s Sight) raise(x, y int, level byte) {
++	s[y][x] = max(s[y][x], level)
++}
++
++// rows writes each row as text, such as "0012332100", which is compact to send.
++func (s Sight) rows() []string {
++	rows := make([]string, len(s))
++	for y, row := range s {
++		text := make([]byte, len(row))
++		for x, level := range row {
++			text[x] = '0' + level
++		}
++		rows[y] = string(text)
++	}
++	return rows
++}
++
++// Ground knows which squares are open, so that we can see and walk there.
++type Ground struct {
++	cols, rows int
++	open       [][]bool
++}
++
++func newGround(m Map) Ground {
++	g := Ground{cols: m.Cols, rows: m.Rows, open: make([][]bool, m.Rows)}
++	for y := range g.open {
++		g.open[y] = make([]bool, m.Cols)
++		for x := range g.open[y] {
++			g.open[y][x] = m.Image != nil // we can't tell where a picture has walls
++		}
++	}
++	for _, cell := range m.Floor {
++		if x, y, ok := parseCell(cell); ok && x < m.Cols && y < m.Rows {
++			g.open[y][x] = true
++		}
++	}
++	return g
++}
++
++func parseCell(cell string) (x, y int, ok bool) {
++	_, err := fmt.Sscanf(cell, "%d,%d", &x, &y)
++	return x, y, err == nil && x >= 0 && y >= 0
++}
++
++func (g Ground) isOpen(x, y int) bool {
++	return x >= 0 && y >= 0 && x < g.cols && y < g.rows && g.open[y][x]
++}
++
++// canSee checks the line from the middle of one square to the middle of
++// another, and to its corners. One clear line is enough.
++func (g Ground) canSee(fromX, fromY, toX, toY int) bool {
++	startX, startY := float64(fromX)+0.5, float64(fromY)+0.5
++	for _, aim := range [][2]float64{{0.5, 0.5}, {0.1, 0.1}, {0.9, 0.1}, {0.1, 0.9}, {0.9, 0.9}} {
++		if g.lineIsClear(startX, startY, float64(toX)+aim[0], float64(toY)+aim[1]) {
++			return true
++		}
++	}
++	return false
++}
++
++// lineIsClear follows a line from square to square. Each round, it moves to
++// whichever border comes first: the next one sideways, or the next one up or
++// down.
++func (g Ground) lineIsClear(x1, y1, x2, y2 float64) bool {
++	x, y := int(x1), int(y1)
++	endX, endY := int(x2), int(y2)
++	stepX, untilX, everyX := crossings(x1, x2)
++	stepY, untilY, everyY := crossings(y1, y2)
++
++	for x != endX || y != endY {
++		switch {
++		case math.Abs(untilX-untilY) < 1e-9: // exactly through a corner
++			if !g.isOpen(x+stepX, y) && !g.isOpen(x, y+stepY) {
++				return false
++			}
++			x, y = x+stepX, y+stepY
++			untilX, untilY = untilX+everyX, untilY+everyY
++		case untilX < untilY:
++			x, untilX = x+stepX, untilX+everyX
++		default:
++			y, untilY = y+stepY, untilY+everyY
++		}
++		if x == endX && y == endY {
++			return true
++		}
++		if !g.isOpen(x, y) {
++			return false
++		}
++	}
++	return true
++}
++
++// crossings says which way a line goes along one axis, how far along it (from
++// 0 to 1) the first border is, and how far apart the borders are after that.
++func crossings(from, to float64) (step int, first, every float64) {
++	length := to - from
++	switch {
++	case length > 0:
++		return 1, (math.Floor(from) + 1 - from) / length, 1 / length
++	case length < 0:
++		return -1, (from - math.Floor(from)) / -length, 1 / -length
++	}
++	return 0, math.Inf(1), math.Inf(1)
++}
++
++// updateSights works out what everybody sees now, and remembers it.
++func (t *Table) updateSights() {
++	t.sights = map[string]Sight{}
++	if !t.room.Map.Vision {
++		return
++	}
++	m := t.room.Map
++	ground := newGround(m)
++	light := t.lightLevels(ground)
++
++	party := newSight(m)
++	for _, cell := range m.Explored {
++		if x, y, ok := parseCell(cell); ok && x < m.Cols && y < m.Rows {
++			party.raise(x, y, remembered)
++		}
++	}
++	explored := len(m.Explored)
++
++	for _, token := range t.room.Tokens {
++		character, found := t.room.Characters[token.CharacterID]
++		if !found || character.OwnerID == "" {
++			continue
++		}
++		sight, started := t.sights[character.OwnerID]
++		if !started {
++			sight = newSight(m)
++			t.sights[character.OwnerID] = sight
++		}
++		lookAround(ground, light, token, character, sight)
++	}
++
++	for _, sight := range t.sights {
++		for y, row := range sight {
++			for x, level := range row {
++				if level > unknown && party[y][x] == unknown {
++					t.room.Map.Explored = append(t.room.Map.Explored, fmt.Sprintf("%d,%d", x, y))
++				}
++				party.raise(x, y, level)
++			}
++		}
++	}
++	if len(t.room.Map.Explored) != explored {
++		t.changed = true
++	}
++	// Everybody shares the party's memory, but not each other's eyes.
++	for _, sight := range t.sights {
++		sight.remember(party)
++	}
++	t.partySight = party
++}
++
++func (s Sight) remember(party Sight) {
++	for y, row := range party {
++		for x, level := range row {
++			if level > unknown {
++				s.raise(x, y, remembered)
++			}
++		}
++	}
++}
++
++// lightLevels works out how brightly each square is lit by what people carry.
++func (t *Table) lightLevels(g Ground) Sight {
++	light := newSight(t.room.Map)
++	for _, token := range t.room.Tokens {
++		character, found := t.room.Characters[token.CharacterID]
++		if !found || !character.Light || token.Hidden {
++			continue
++		}
++		for y := max(0, token.Y-dimLight); y <= min(g.rows-1, token.Y+dimLight); y++ {
++			for x := max(0, token.X-dimLight); x <= min(g.cols-1, token.X+dimLight); x++ {
++				away := distance(token.X, token.Y, x, y)
++				if away > dimLight || !g.isOpen(x, y) || !g.canSee(token.X, token.Y, x, y) {
++					continue
++				}
++				if away <= brightLight {
++					light.raise(x, y, seenBright)
++				} else {
++					light.raise(x, y, seenDim)
++				}
++			}
++		}
++	}
++	return light
++}
++
++// distance is slightly generous, so that light looks round and not pointy.
++func distance(x1, y1, x2, y2 int) float64 {
++	return math.Hypot(float64(x2-x1), float64(y2-y1)) - 0.4
++}
++
++// lookAround adds what one character sees to their player's sight.
++func lookAround(g Ground, light Sight, token *Token, c *Character, sight Sight) {
++	see := func(x, y int, level byte) {
++		sight.raise(x, y, level)
++		// You also see the rock around an open square: that is the wall.
++		for wallY := max(0, y-1); wallY <= min(g.rows-1, y+1); wallY++ {
++			for wallX := max(0, x-1); wallX <= min(g.cols-1, x+1); wallX++ {
++				if !g.isOpen(wallX, wallY) {
++					sight.raise(wallX, wallY, level)
++				}
++			}
++		}
++	}
++
++	see(token.X, token.Y, seenDim)
++	for y := 0; y < g.rows; y++ {
++		for x := 0; x < g.cols; x++ {
++			if !g.isOpen(x, y) {
++				continue
++			}
++			level := light[y][x]
++			away := distance(token.X, token.Y, x, y)
++			if c.Darkvision && away <= darkvision {
++				// Darkvision turns dark into dim, and dim into bright.
++				level = min(level+1, seenBright)
++				level = max(level, seenDim)
++			}
++			if away <= inTheDark+0.1 {
++				level = max(level, seenDim)
++			}
++			if level > unknown && g.canSee(token.X, token.Y, x, y) {
++				see(x, y, level)
++			}
++		}
++	}
++}
++
++// inSight says if a player can see any part of a token.
++func (t *Table) inSight(p *Player, token *Token) bool {
++	sight, found := t.sights[p.personID]
++	if !found {
++		return false
++	}
++	for y := token.Y; y < min(token.Y+token.Size, len(sight)); y++ {
++		for x := token.X; x < min(token.X+token.Size, len(sight[y])); x++ {
++			if sight[y][x] >= seenDim {
++				return true
++			}
++		}
++	}
++	return false
++}
++
++// mapFor is the map as one player may know it. Rooms they haven't found are
++// left out, so there is nothing to find by looking inside the browser.
++func (t *Table) mapFor(p *Player) object {
++	m := t.room.Map
++	view := object{
++		"cols": m.Cols, "rows": m.Rows, "floor": m.Floor, "image": m.Image,
++		"vision": m.Vision, "sight": nil,
++	}
++	if !m.Vision {
++		return view
++	}
++	if p.dm {
++		view["sight"] = t.partySight.rows() // the DM sees all, plus what the party sees
++		return view
++	}
++	sight, found := t.sights[p.personID]
++	if !found { // no character on the map, so only the party's memory
++		sight = newSight(m)
++		sight.remember(t.partySight)
++	}
++	floor := []string{}
++	for _, cell := range m.Floor {
++		if x, y, ok := parseCell(cell); ok && x < m.Cols && y < m.Rows && sight[y][x] > unknown {
++			floor = append(floor, cell)
++		}
++	}
++	view["floor"] = floor
++	view["sight"] = sight.rows()
++	return view
++}
++
++// look must run after anything that can change what players see. It sends each
++// player their new view, and makes tokens appear and disappear.
++func (t *Table) look() {
++	t.updateSights()
++	for _, p := range t.players {
++		p.sendIfNew("map", object{"type": "map", "map": t.mapFor(p)})
++	}
++	for id := range t.room.Tokens {
++		t.tell("tokens", id, nil, "")
++	}
++	t.sendCombat()
++}
+diff -ruN -x app.js a/vision_test.go b/vision_test.go
+--- a/vision_test.go	1970-01-01 01:00:00.000000000 +0100
++++ b/vision_test.go	2026-12-28 22:32:44.106593923 +0100
+@@ -0,0 +1,143 @@
++package main
++
++import (
++	"encoding/json"
++	"strings"
++	"testing"
++)
++
++// drawTable makes a table from a drawing. "#" is rock and everything else is
++// open. "S" is Sam's character and "g" is a goblin.
++func drawTable(drawing ...string) *Table {
++	table, _ := testTable()
++	table.room.Tokens = map[string]*Token{}
++	table.room.Characters["hero"].OwnerID = "sam"
++	table.room.Map = Map{Cols: len(drawing[0]), Rows: len(drawing), Vision: true}
++	for y, row := range drawing {
++		for x, letter := range row {
++			if letter != '#' {
++				table.room.Map.Floor = append(table.room.Map.Floor, string(rune('0'+x))+","+string(rune('0'+y)))
++			}
++			switch letter {
++			case 'S':
++				table.room.Tokens["sam-token"] = &Token{ID: "sam-token", CharacterID: "hero", X: x, Y: y, Size: 1}
++			case 'g':
++				table.room.Tokens["goblin"] = &Token{ID: "goblin", Name: "Goblin", X: x, Y: y, Size: 1}
++			}
++		}
++	}
++	return table
++}
++
++func sightOf(table *Table) string {
++	table.updateSights()
++	return strings.Join(table.sights["sam"].rows(), "\n")
++}
++
++func TestDarkvisionStopsAtWalls(t *testing.T) {
++	table := drawTable(
++		"#######",
++		"#S.#..#",
++		"#..#.g#",
++		"#######")
++	table.room.Characters["hero"].Darkvision = true
++	want := "2222000\n2222000\n2222000\n2222000"
++	if got := sightOf(table); got != want {
++		t.Errorf("sam sees:\n%s\nwant:\n%s", got, want)
++	}
++}
++
++func TestInTheDarkYouOnlySeeNextToYou(t *testing.T) {
++	table := drawTable("S.......g")
++	table.room.Map.Rows = 1
++	if got := sightOf(table); got != "220000000" {
++		t.Errorf("without light, sam sees %s", got)
++	}
++	table.room.Characters["hero"].Light = true
++	if got := sightOf(table); got != "333332222" {
++		t.Errorf("with a torch, sam sees %s", got)
++	}
++}
++
++func TestMonstersInTheDarkStaySecret(t *testing.T) {
++	table := drawTable(
++		"#########",
++		"#S..#..g#",
++		"#.......#",
++		"#########")
++	table.room.Characters["hero"].Light = true
++	dm, sam := sit(table, ""), sit(table, "sam")
++	if got := heard(sam); strings.Contains(got, "oblin") || strings.Contains(got, `"6,1"`) {
++		t.Errorf("sam knows about the goblin or its room:\n%s", got)
++	}
++	table.handle(Message{Type: "startCombat"}, dm)
++	table.handle(update("tokens", "goblin", `{"x":6}`), dm)
++	if got := heard(sam); strings.Contains(got, "oblin") {
++		t.Errorf("sam heard about the goblin:\n%s", got)
++	}
++	table.handle(Message{Type: "endCombat"}, dm)
++	table.handle(update("tokens", "sam-token", `{"x":5,"y":2}`), sam)
++	if got := heard(sam); !strings.Contains(got, `"name":"Goblin"`) {
++		t.Errorf("sam walked into the room and still can't see the goblin:\n%s", got)
++	}
++	table.handle(update("tokens", "sam-token", `{"x":1,"y":1}`), sam)
++	if got := heard(sam); !strings.Contains(got, `"type":"removed"`) || !strings.Contains(got, "1") {
++		t.Errorf("the goblin should be out of sight again:\n%s", got)
++	}
++}
++
++func TestWalkingTakesFeetFromYourTurn(t *testing.T) {
++	table := drawTable(
++		"S........",
++		"########.",
++		"g........")
++	dm, sam := sit(table, ""), sit(table, "sam")
++	hero := table.room.Tokens["sam-token"]
++	table.handle(Message{Type: "startCombat"}, dm)
++	table.room.Combat.TurnOf = "sam-token"
++	move := func(fields string) { table.handle(update("tokens", "sam-token", fields), sam) }
++
++	move(`{"x":4}`) // 20 feet
++	if hero.X != 4 || table.room.Combat.Moved != 20 {
++		t.Fatalf("at %d after %d feet, want 4 after 20", hero.X, table.room.Combat.Moved)
++	}
++	move(`{"x":7}`) // 15 more is too far
++	if hero.X != 4 {
++		t.Error("sam walked further than his speed")
++	}
++	table.handle(Message{Type: "dash", ID: "sam-token"}, sam)
++	move(`{"x":7}`)
++	if hero.X != 7 {
++		t.Error("sam dashed but could not move on")
++	}
++	table.handle(Message{Type: "nextTurn", ID: "sam-token"}, sam)
++	table.handle(Message{Type: "nextTurn", ID: "sam-token"}, sam) // a double click
++	if table.room.Combat.TurnOf != "goblin" || table.room.Combat.Moved != 0 {
++		t.Errorf("after sam's turn: %+v", table.room.Combat)
++	}
++	move(`{"x":6}`)
++	if hero.X != 7 {
++		t.Error("sam moved on the goblin's turn")
++	}
++	table.handle(Message{Type: "nextTurn", ID: "goblin"}, sam)
++	if table.room.Combat.TurnOf != "goblin" {
++		t.Error("sam ended the goblin's turn")
++	}
++	table.handle(Message{Type: "remove", Collection: "tokens", ID: "goblin"}, dm)
++	if c := table.room.Combat; c == nil || c.TurnOf != "sam-token" || len(c.Order) != 1 {
++		t.Errorf("after the goblin is gone: %+v", c)
++	}
++}
++
++func TestPlayersCannotWalkThroughRock(t *testing.T) {
++	table := drawTable(
++		"S#...",
++		"#....")
++	sam := sit(table, "sam")
++	for _, fields := range []string{`{"x":2}`, `{"x":1}`, `{"x":1,"y":1}`} {
++		table.handle(Message{Type: "update", Collection: "tokens", ID: "sam-token", Fields: json.RawMessage(fields)}, sam)
++	}
++	if hero := table.room.Tokens["sam-token"]; hero.X != 0 || hero.Y != 0 {
++		t.Errorf("sam walked through rock to %d,%d", hero.X, hero.Y)
++	}
++}
+diff -ruN -x app.js a/web/index.html b/web/index.html
+--- a/web/index.html	2026-12-28 22:32:42.891648916 +0100
++++ b/web/index.html	2026-12-28 22:32:44.107448336 +0100
+@@ -47,6 +47,8 @@
+           <button data-tool="fill" aria-pressed="false">Fill with rock</button>
+         </div>
+         <button id="add-token" class="dm-only">Add token</button>
++        <button id="start-combat" class="dm-only">Start combat</button>
++        <label class="check dm-only"><input type="checkbox" id="vision"> Limit players’ vision</label>
+         <div class="group" role="group" aria-label="Zoom">
+           <button id="zoom-out" aria-label="Zoom out">−</button>
+           <button id="zoom-in" aria-label="Zoom in">+</button>
+@@ -59,16 +61,30 @@
+             <label class="file">Use a picture as the map
+               <input id="image" type="file" accept="image/png,image/jpeg,image/webp"></label>
+             <button id="remove-image">Remove picture</button>
++            <button id="forget">Forget explored rooms</button>
+             <p id="image-error" role="alert"></p>
+           </div>
+         </details>
+       </div>
+ 
++      <section id="turns" aria-label="Turns" hidden>
++        <p id="turn-text" role="status"></p>
++        <div>
++          <button id="dash">Dash</button>
++          <button id="next-turn" class="primary">Next turn</button>
++          <button id="end-combat" class="dm-only">End combat</button>
++        </div>
++        <ol id="order"></ol>
++      </section>
++
++      <p id="in-the-dark" hidden>It’s dark. Put your character on the map to look around.</p>
++
+       <div id="scroller">
+         <div id="space">
+           <div id="board">
+             <img id="map-image" alt="" draggable="false" hidden>
+             <canvas id="grid"></canvas>
++            <canvas id="reach"></canvas>
+             <div id="tokens"></div>
+             <div id="select-box" hidden></div>
+           </div>
+diff -ruN -x app.js a/web/src/camera.ts b/web/src/camera.ts
+--- a/web/src/camera.ts	2026-12-28 22:32:42.891329109 +0100
++++ b/web/src/camera.ts	2026-12-28 22:32:44.107350663 +0100
+@@ -134,11 +134,33 @@
+     if (gesture || rules.isBusy()) return;
+     // Some mice count in lines instead of pixels.
+     const amount = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 33 : 1);
+-    // Browsers report a trackpad pinch as Ctrl + scroll, in much smaller steps.
+-    const speed = event.ctrlKey && Math.abs(amount) < 50 ? 0.01 : 0.0018;
++    // A mouse wheel moves in big steps. A trackpad sends many tiny ones, so each
++    // must count for more. Browsers report a pinch as Ctrl + scroll.
++    const tiny = Math.abs(amount) < 50;
++    const speed = !tiny ? 0.0018 : event.ctrlKey ? 0.015 : 0.005;
+     zoomTo(exact * Math.exp(-amount * speed), event.clientX, event.clientY);
+   }, { passive: false });
+ 
++  // Safari reports a pinch in its own way, as a scale since the pinch began.
++  let pinchFrom = 0;
++  scroller.addEventListener('gesturestart', (event) => {
++    event.preventDefault();
++    pinchFrom = exact;
++  });
++  scroller.addEventListener('gesturechange', (event) => {
++    event.preventDefault();
++    const { scale, clientX, clientY } = event as MouseEvent & { scale: number };
++    if (!gesture && !rules.isBusy()) zoomTo(pinchFrom * scale, clientX, clientY);
++  });
++
++  // The + and - keys work everywhere, also where a browser ignores pinching.
++  document.addEventListener('keydown', (event) => {
++    const typing = (event.target as Element).closest('input, textarea, select');
++    if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
++    if (event.key === '+' || event.key === '=') zoomButton(1.25);
++    if (event.key === '-') zoomButton(0.8);
++  });
++
+   function zoomButton(factor: number) {
+     const view = scroller.getBoundingClientRect();
+     zoomTo(rules.getCell() * factor, view.left + view.width / 2, view.top + view.height / 2);
+diff -ruN -x app.js a/web/src/main.ts b/web/src/main.ts
+--- a/web/src/main.ts	2026-12-28 22:32:42.891273149 +0100
++++ b/web/src/main.ts	2026-12-28 22:32:44.107339053 +0100
+@@ -4,6 +4,7 @@
+ import { game, on, join, roomCode, sayWho } from './net';
+ import './map';
+ import './sheet';
++import './turns';
+ 
+ const codeForm = $<HTMLFormElement>('join-form');
+ const codeInput = $<HTMLInputElement>('code');
+diff -ruN -x app.js a/web/src/map.ts b/web/src/map.ts
+--- a/web/src/map.ts	2026-12-28 22:32:42.890978386 +0100
++++ b/web/src/map.ts	2026-12-28 22:32:44.107266290 +0100
+@@ -5,9 +5,12 @@
+ import { game, on, change, roomCode, canEditToken } from './net';
+ import { openCharacter } from './sheet';
+ import { startCamera } from './camera';
++import { FEET, canMoveNow, feetLeft, moveLimit, walkableFrom } from './movement';
+ 
+ const board = $('board');
+ const canvas = $<HTMLCanvasElement>('grid');
++const reachCanvas = $<HTMLCanvasElement>('reach');
++const visionBox = $<HTMLInputElement>('vision');
+ const layer = $('tokens');
+ const nameInput = $<HTMLInputElement>('token-name');
+ const sizeInput = $<HTMLSelectElement>('token-size');
+@@ -19,7 +22,10 @@
+ type Tool = 'move' | 'dig' | 'fill';
+ interface Drag {
+   id: string; el: HTMLElement; pointer: number;
+-  grabX: number; grabY: number; fromX: number; fromY: number;
++  grabX: number; grabY: number;
++  x: number; y: number;           // the square it is over now
++  allowed: boolean;               // may it be put down there?
++  walkable: Map<string, number>;  // feet to each square, for players
+ }
+ 
+ let cell = 40;        // size of one square on screen, in pixels
+@@ -32,7 +38,10 @@
+ 
+ // ---------- Drawing the map ----------
+ 
+-const COLORS = { rock: '#2d6d9e', floor: '#fbfdfe', line: '#b5d3e6', wall: '#123a5a' };
++const COLORS = { rock: '#2d6d9e', floor: '#fbfdfe', line: '#b5d3e6', wall: '#123a5a', dark: '#0d2233' };
++
++// How well a square is seen: '0' never, '1' remembered, '2' dimly, '3' clearly.
++const seen = (x: number, y: number) => game.map.sight?.[y]?.[x] ?? '3';
+ 
+ function drawMap() {
+   const { cols, rows, image } = game.map;
+@@ -56,6 +65,7 @@
+     pen.strokeStyle = 'rgba(18, 58, 90, .35)';
+     for (let x = 0; x <= cols; x++) line(pen, x, 0, x, rows);
+     for (let y = 0; y <= rows; y++) line(pen, 0, y, cols, y);
++    drawShadows(pen);
+     return;
+   }
+ 
+@@ -69,15 +79,57 @@
+     pen.lineWidth = 1;
+     pen.strokeRect(x * cell + 0.5, y * cell + 0.5, cell, cell);
+   }
+-  // A wall goes wherever an open square meets rock.
++  // A wall goes wherever an open square meets rock. A player may not know yet
++  // what is on the other side, and then we don't draw one.
++  const isWall = (x: number, y: number) => !floor.has(`${x},${y}`) && (game.dm || seen(x, y) !== '0');
+   pen.strokeStyle = COLORS.wall;
+   pen.lineWidth = 3;
+   pen.lineCap = 'square';
+   for (const [x, y] of open) {
+-    if (!floor.has(`${x},${y - 1}`)) line(pen, x, y, x + 1, y);
+-    if (!floor.has(`${x},${y + 1}`)) line(pen, x, y + 1, x + 1, y + 1);
+-    if (!floor.has(`${x - 1},${y}`)) line(pen, x, y, x, y + 1);
+-    if (!floor.has(`${x + 1},${y}`)) line(pen, x + 1, y, x + 1, y + 1);
++    if (isWall(x, y - 1)) line(pen, x, y, x + 1, y);
++    if (isWall(x, y + 1)) line(pen, x, y + 1, x + 1, y + 1);
++    if (isWall(x - 1, y)) line(pen, x, y, x, y + 1);
++    if (isWall(x + 1, y)) line(pen, x + 1, y, x + 1, y + 1);
++  }
++  drawShadows(pen);
++}
++
++// Cover what can't be seen. The DM still sees everything, with a light shade
++// over the squares that no player sees right now.
++function drawShadows(pen: CanvasRenderingContext2D) {
++  if (!game.map.sight) return;
++  const shade: Record<string, number> = game.dm ? { 0: 0.3, 1: 0.3 } : { 0: 1, 1: 0.6, 2: 0.22 };
++  pen.fillStyle = COLORS.dark;
++  for (let y = 0; y < game.map.rows; y++) {
++    for (let x = 0; x < game.map.cols; x++) {
++      pen.globalAlpha = shade[seen(x, y)] ?? 0;
++      if (pen.globalAlpha) pen.fillRect(x * cell, y * cell, cell, cell);
++    }
++  }
++  pen.globalAlpha = 1;
++}
++
++// Colour the squares the selected character can walk to this turn. The canvas
++// has one pixel per square, and the style sheet stretches it over the map.
++function drawReach() {
++  const { cols, rows } = game.map;
++  reachCanvas.width = cols;
++  reachCanvas.height = rows;
++  const token = game.tokens[selected];
++  const feet = token ? feetLeft(token) : null;
++  if (feet === null) return;
++  const pen = reachCanvas.getContext('2d')!;
++  pen.fillStyle = 'rgb(240 165 20 / .38)';
++  for (const [key, away] of walkableFrom(token)) {
++    if (away > feet) continue;
++    const [x, y] = key.split(',').map(Number);
++    // Big tokens cover several squares wherever they stop.
++    for (let i = 0; i < token.size; i++) {
++      for (let j = 0; j < token.size; j++) {
++        pen.clearRect(x + i, y + j, 1, 1);
++        pen.fillRect(x + i, y + j, 1, 1);
++      }
++    }
+   }
+ }
+ 
+@@ -128,10 +180,32 @@
+     el.classList.toggle('down', !!character && character.hp === 0);
+     el.style.setProperty('--color', token.color);
+     el.style.setProperty('--size', String(token.size));
+-    if (drag?.id !== token.id) place(el, token.x * cell, token.y * cell);
++    el.classList.toggle('turn', game.combat?.turnOf === token.id);
++    // Slide to a new square, but don't slide when the map is only zooming.
++    const square = `${token.x},${token.y}`;
++    if (drag?.id !== token.id) {
++      el.classList.toggle('glide', !!el.dataset.square && el.dataset.square !== square);
++      el.dataset.square = square;
++      place(el, token.x * cell, token.y * cell);
++    }
+   }
+   drawTokenBar();
+   drawGroupBar();
++  drawReach();
++  drawDarkHint();
++}
++
++// With limited vision, you need a character on the map to see anything.
++function drawDarkHint() {
++  $('in-the-dark').hidden = game.dm || !game.map.vision
++    || Object.values(game.tokens).some(canEditToken);
++}
++
++// Used by the turn bar.
++export function showToken(id: string) {
++  document.body.dataset.view = 'map';
++  selectOnly([id]);
++  layer.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+ }
+ 
+ const place = (el: HTMLElement, left: number, top: number) => { el.style.left = `${left}px`; el.style.top = `${top}px`; };
+@@ -194,12 +268,12 @@
+   const el = tokenAt(event);
+   if (!el || tool !== 'move' || event.button !== 0 || isAdding(event)) return;
+   const token = game.tokens[el.dataset.id!];
+-  if (!canEditToken(token)) return; // the click below still selects it
++  if (!canMoveNow(token)) return; // the click below still selects it
+   justDragged = false;
+   drag = {
+     id: token.id, el, pointer: event.pointerId,
+     grabX: event.clientX - token.x * cell, grabY: event.clientY - token.y * cell,
+-    fromX: token.x, fromY: token.y,
++    x: token.x, y: token.y, allowed: true, walkable: walkableFrom(token),
+   };
+   el.setPointerCapture(event.pointerId);
+   if (!selection.has(token.id)) selectOnly([token.id]);
+@@ -215,17 +289,31 @@
+   justDragged = true;
+   const x = Math.max(0, Math.min(game.map.cols - token.size, Math.round(left / cell)));
+   const y = Math.max(0, Math.min(game.map.rows - token.size, Math.round(top / cell)));
+-  // Tell the others each time the token enters a new square.
+-  if (x !== token.x || y !== token.y) updateToken(token.id, { x, y });
+-  // One square is 5 feet, and diagonals count the same.
+-  const feet = 5 * Math.max(Math.abs(x - drag.fromX), Math.abs(y - drag.fromY));
+-  drag.el.dataset.feet = `${feet} ft`;
++  // Players walk around walls. The DM may put tokens anywhere, so for the DM we
++  // just measure. Diagonals count the same as straight lines.
++  const feet = game.dm
++    ? FEET * Math.max(Math.abs(x - token.x), Math.abs(y - token.y))
++    : drag.walkable.get(`${x},${y}`);
++  const limit = moveLimit(token);
++  Object.assign(drag, { x, y, allowed: feet !== undefined && feet <= limit });
++  drag.el.classList.toggle('blocked', !drag.allowed);
++  if (feet === undefined) drag.el.dataset.feet = 'Can’t get there';
++  else if (feet > limit) drag.el.dataset.feet = `${feet} ft is too far`;
++  else drag.el.dataset.feet = `${feet} ft`;
+ });
+ 
+ function endDrag(event: PointerEvent) {
+   if (!drag || event.pointerId !== drag.pointer) return;
+-  delete drag.el.dataset.feet;
++  const { id, el, x, y, allowed } = drag;
++  const token = game.tokens[id];
++  delete el.dataset.feet;
++  el.classList.remove('blocked');
++  delete el.dataset.square; // it is under the mouse, so don't slide
+   drag = null;
++  // The move happens when you let go, so nobody can peek around a corner first.
++  if (token && allowed && event.type === 'pointerup' && (x !== token.x || y !== token.y)) {
++    updateToken(id, { x, y });
++  }
+   drawTokens();
+ }
+ layer.addEventListener('pointerup', endDrag);
+@@ -249,9 +337,12 @@
+ layer.addEventListener('keydown', (event) => {
+   const token = game.tokens[tokenAt(event)?.dataset.id ?? ''];
+   const step = STEPS[event.key];
+-  if (!token || !step || !canEditToken(token)) return;
++  if (!token || !step || !canMoveNow(token)) return;
+   event.preventDefault();
+-  updateToken(token.id, { x: Math.max(0, token.x + step[0]), y: Math.max(0, token.y + step[1]) });
++  const x = Math.max(0, token.x + step[0]);
++  const y = Math.max(0, token.y + step[1]);
++  if (!game.dm && (walkableFrom(token).get(`${x},${y}`) ?? Infinity) > moveLimit(token)) return;
++  updateToken(token.id, { x, y });
+ });
+ 
+ // ---------- Digging rooms ----------
+@@ -375,6 +466,8 @@
+ });
+ colsInput.onchange = resize;
+ rowsInput.onchange = resize;
++visionBox.onchange = () => change({ type: 'setVision', on: visionBox.checked });
++$('forget').onclick = () => change({ type: 'forgetExplored' });
+ $('remove-image').onclick = () => change({ type: 'removeImage' });
+ 
+ const imageInput = $<HTMLInputElement>('image');
+@@ -408,7 +501,10 @@
+   $('remove-image').hidden = !game.map.image;
+   for (const button of toolButtons) button.disabled = !!game.map.image && button.dataset.tool !== 'move';
+   if (game.map.image && tool !== 'move') toolButtons[0].click();
++  visionBox.checked = game.map.vision;
++  $('forget').hidden = !game.map.vision;
+   drawMap();
++  drawTokens();
+   camera.showWholeMap(game.map.cols, game.map.rows);
+ });
+ on('tokens', (message) => {
+@@ -418,3 +514,4 @@
+   drawTokens();
+ });
+ on('characters', drawTokens);
++on('combat', drawTokens);
+diff -ruN -x app.js a/web/src/movement.ts b/web/src/movement.ts
+--- a/web/src/movement.ts	1970-01-01 01:00:00.000000000 +0100
++++ b/web/src/movement.ts	2026-12-28 22:32:44.107362787 +0100
+@@ -0,0 +1,64 @@
++// How far a token can walk. The server checks every move again (see route() and
++// walk() in combat.go). This copy is only for showing it on the map.
++
++import { game, canEditToken } from './net';
++import type { Token } from './types';
++
++export const FEET = 5; // one square
++
++export const inFight = (token: Token) =>
++  !!game.combat?.order.some((entry) => entry.tokenId === token.id);
++const isTheirTurn = (token: Token) => game.combat?.turnOf === token.id;
++
++// Feet left this turn. When it isn't their turn, how far they could go on it.
++// Monsters without a sheet have no speed, so for them it's null.
++export function feetLeft(token: Token): number | null {
++  const character = game.characters[token.characterId];
++  if (!character) return null;
++  if (!game.combat || !isTheirTurn(token)) return character.speed;
++  return Math.max(0, character.speed + game.combat.dashed - game.combat.moved);
++}
++
++export const canMoveNow = (token: Token) =>
++  canEditToken(token) && (game.dm || !inFight(token) || isTheirTurn(token));
++
++// The most feet a player may move the token now. Nothing limits the DM, or
++// anybody outside a fight.
++export const moveLimit = (token: Token) =>
++  (!game.dm && inFight(token) ? feetLeft(token) ?? 0 : Infinity);
++
++// Every square a token can walk to, and how many feet away it is. It spreads
++// out from the token like water, one step at a time, and rock stops it.
++export function walkableFrom(token: Token): Map<string, number> {
++  const { cols, rows, floor, image, sight } = game.map;
++  const open = new Set(floor);
++  const isOpen = (x: number, y: number) =>
++    x >= 0 && y >= 0 && x < cols && y < rows
++    && (image ? sight?.[y][x] !== '0' : open.has(`${x},${y}`));
++  const fits = (x: number, y: number) => {
++    for (let i = 0; i < token.size; i++) {
++      for (let j = 0; j < token.size; j++) if (!isOpen(x + i, y + j)) return false;
++    }
++    return true;
++  };
++
++  const feet = new Map([[`${token.x},${token.y}`, 0]]);
++  let edge = [[token.x, token.y]];
++  for (let away = FEET; edge.length; away += FEET) {
++    const next: number[][] = [];
++    for (const [x, y] of edge) {
++      for (let dx = -1; dx <= 1; dx++) {
++        for (let dy = -1; dy <= 1; dy++) {
++          const key = `${x + dx},${y + dy}`;
++          if (feet.has(key) || !fits(x + dx, y + dy)) continue;
++          // No squeezing diagonally past the corner of a wall.
++          if (dx && dy && (!fits(x + dx, y) || !fits(x, y + dy))) continue;
++          feet.set(key, away);
++          next.push([x + dx, y + dy]);
++        }
++      }
++    }
++    edge = next;
++  }
++  return feet;
++}
+diff -ruN -x app.js a/web/src/net.ts b/web/src/net.ts
+--- a/web/src/net.ts	2026-12-28 22:32:42.891217054 +0100
++++ b/web/src/net.ts	2026-12-28 22:32:44.107324923 +0100
+@@ -4,15 +4,16 @@
+ //   on('tokens', fn)   run fn when tokens change ('characters', 'map', ...)
+ //   change({...})      ask the server to change something
+ 
+-import type { Character, ClientMessage, GameMap, Person, ServerMessage, Token } from './types';
++import type { Character, ClientMessage, Combat, GameMap, Person, ServerMessage, Token } from './types';
+ 
+ export const game = {
+   you: '',        // this browser tab
+   personId: '',   // which person you are, or empty for the DM
+   dm: false,
+-  map: { cols: 30, rows: 19, floor: [], image: null } as GameMap,
++  map: { cols: 30, rows: 19, floor: [], image: null, vision: false, sight: null } as GameMap,
+   tokens: {} as Record<string, Token>,
+   characters: {} as Record<string, Character>,
++  combat: null as Combat | null,
+   online: [] as string[],
+   people: [] as Person[],
+ };
+@@ -25,7 +26,7 @@
+   return game.dm || (!!character && canEditCharacter(character));
+ }
+ 
+-type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'tokens' | 'characters';
++type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters';
+ type Listener = (message?: ServerMessage) => void;
+ 
+ const listeners: Partial<Record<Topic, Listener[]>> = {};
+@@ -92,12 +93,12 @@
+       tell('whoAreYou', message);
+       break;
+     case 'welcome': {
+-      const { you, personId, dm, map, tokens, characters } = message;
+-      Object.assign(game, { you, personId, dm, map, tokens, characters });
++      const { you, personId, dm, map, tokens, characters, combat } = message;
++      Object.assign(game, { you, personId, dm, map, tokens, characters, combat });
+       login = { ...login, personId, name: '' }; // so reconnecting is automatic
+       waiting.clear();
+       tell('online');
+-      for (const topic of ['map', 'characters', 'tokens'] as const) tell(topic, message);
++      for (const topic of ['map', 'characters', 'tokens', 'combat'] as const) tell(topic, message);
+       break;
+     }
+     case 'players':
+@@ -109,6 +110,10 @@
+       game.map = message.map;
+       tell('map', message);
+       break;
++    case 'combat':
++      game.combat = message.combat;
++      tell('combat', message);
++      break;
+     case 'added':
+       if (message.collection === 'tokens') game.tokens[message.item.id] = message.item;
+       else game.characters[message.item.id] = message.item;
+diff -ruN -x app.js a/web/src/sheet.ts b/web/src/sheet.ts
+--- a/web/src/sheet.ts	2026-12-28 22:32:42.891049841 +0100
++++ b/web/src/sheet.ts	2026-12-28 22:32:44.107285822 +0100
+@@ -71,6 +71,11 @@
+     <p>Proficiency <output data-show="proficiency"></output></p>
+   </div>
+ 
++  <div class="checks">
++    <label class="check"><input type="checkbox" data-field="darkvision"> Darkvision (60 ft)</label>
++    <label class="check"><input type="checkbox" data-field="light"> Carrying a light (40 ft)</label>
++  </div>
++
+   <h2>Abilities</h2>
+   <div class="abilities">
+     ${Object.entries(ABILITIES).map(([key, name]) => `
+@@ -143,7 +148,9 @@
+ 
+   for (const input of sheet.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-field]')) {
+     // Leave the box you are typing in alone.
+-    if (input !== document.activeElement) input.value = String(c[input.dataset.field as keyof Character]);
++    const value = c[input.dataset.field as keyof Character];
++    if (input.type === 'checkbox') (input as HTMLInputElement).checked = value === true;
++    else if (input !== document.activeElement) input.value = String(value);
+   }
+   for (const key of ABILITY_KEYS) {
+     find(`[data-mod="${key}"]`).textContent = signed(modifier(c[key]));
+@@ -186,6 +193,7 @@
+   const input = event.target as HTMLInputElement;
+   const { field } = input.dataset;
+   if (!field) return;
++  if (input.type === 'checkbox') return save({ [field]: input.checked });
+   const isNumber = input.type === 'number';
+   // Wait while a number box is empty or out of range.
+   if (isNumber && (input.value === '' || !input.checkValidity())) return;
+diff -ruN -x app.js a/web/src/turns.ts b/web/src/turns.ts
+--- a/web/src/turns.ts	1970-01-01 01:00:00.000000000 +0100
++++ b/web/src/turns.ts	2026-12-28 22:32:44.107375241 +0100
+@@ -0,0 +1,90 @@
++// The bar with everybody's turns, shown during a fight.
++
++import { $ } from './dom';
++import { game, on, change, canEditToken } from './net';
++import { feetLeft } from './movement';
++import { showToken } from './map';
++import type { TurnEntry } from './types';
++
++const order = $('order');
++const startButton = $<HTMLButtonElement>('start-combat');
++const nextButton = $('next-turn');
++const dashButton = $('dash');
++
++function draw() {
++  const { combat } = game;
++  $('turns').hidden = !combat;
++  startButton.hidden = !!combat;
++  startButton.disabled = Object.keys(game.tokens).length === 0;
++  document.title = 'D&D table';
++  if (!combat) return;
++
++  const token = game.tokens[combat.turnOf];
++  const entry = combat.order.find((item) => item.tokenId === combat.turnOf);
++  const mine = !!token && canEditToken(token);
++  const feet = token ? feetLeft(token) : null;
++
++  let text = `Round ${combat.round}. `;
++  if (!entry) text += 'Waiting for the DM.';
++  else if (mine && !game.dm) text += `Your turn, ${entry.name}!`;
++  else text += `${entry.name}’s turn.`;
++  if (entry && feet !== null) text += ` ${feet} ft of movement left.`;
++  $('turn-text').textContent = text;
++  if (mine && !game.dm) document.title = 'Your turn!';
++
++  nextButton.hidden = !mine;
++  nextButton.textContent = game.dm ? 'Next turn' : 'End my turn';
++  dashButton.hidden = !mine || feet === null;
++
++  // Don't rebuild the list while somebody is typing a number in it.
++  if (!(document.activeElement instanceof HTMLInputElement && order.contains(document.activeElement))) {
++    order.replaceChildren(...combat.order.map(drawEntry));
++  }
++}
++
++function drawEntry(entry: TurnEntry) {
++  const item = document.createElement('li');
++  item.classList.toggle('current', entry.tokenId === game.combat?.turnOf);
++  item.classList.toggle('ghost', !!game.tokens[entry.tokenId]?.hidden);
++
++  if (entry.canEdit) {
++    const input = document.createElement('input');
++    input.type = 'number';
++    input.value = String(entry.initiative);
++    input.setAttribute('aria-label', `Initiative for ${entry.name}`);
++    input.onchange = () => {
++      const value = Math.round(Number(input.value)) || 0;
++      input.blur();
++      change({ type: 'setInitiative', id: entry.tokenId, value });
++    };
++    input.onblur = () => setTimeout(draw);
++    item.append(input);
++  } else {
++    const number = document.createElement('span');
++    number.textContent = String(entry.initiative);
++    item.append(number);
++  }
++
++  const name = document.createElement('button');
++  name.textContent = entry.name;
++  name.disabled = !game.tokens[entry.tokenId]; // a friend who is out of sight
++  name.onclick = () => showToken(entry.tokenId);
++  item.append(name);
++
++  if (game.dm) {
++    const leave = document.createElement('button');
++    leave.textContent = '×';
++    leave.setAttribute('aria-label', `Take ${entry.name} out of the fight`);
++    leave.onclick = () => change({ type: 'leaveCombat', id: entry.tokenId });
++    item.append(leave);
++  }
++  return item;
++}
++
++startButton.onclick = () => change({ type: 'startCombat' });
++$('end-combat').onclick = () => change({ type: 'endCombat' });
++// Say whose turn we mean, so a double click can't skip somebody.
++nextButton.onclick = () => change({ type: 'nextTurn', id: game.combat?.turnOf ?? '' });
++dashButton.onclick = () => change({ type: 'dash', id: game.combat?.turnOf ?? '' });
++
++for (const topic of ['combat', 'tokens', 'characters'] as const) on(topic, draw);
+diff -ruN -x app.js a/web/src/types.ts b/web/src/types.ts
+--- a/web/src/types.ts	2026-12-28 22:32:42.891106943 +0100
++++ b/web/src/types.ts	2026-12-28 22:32:44.107301504 +0100
+@@ -26,6 +26,8 @@
+   hp: number;
+   maxHp: number;
+   speed: number;
++  darkvision: boolean;
++  light: boolean; // carries a torch or something like it
+   saves: Ability[];
+   skills: string[];
+   expertise: string[];
+@@ -47,6 +49,25 @@
+   rows: number;
+   floor: string[]; // open squares, written as "x,y"
+   image: { id: string; type: string } | null;
++  vision: boolean; // players only see what their character sees
++  // How well each square is seen, one line of text per row, or null when vision
++  // is off. 0 = never seen, 1 = remembered, 2 = dimly, 3 = clearly.
++  sight: string[] | null;
++}
++
++export interface TurnEntry {
++  tokenId: string;
++  name: string;
++  initiative: number;
++  canEdit: boolean;
++}
++
++export interface Combat {
++  round: number;
++  turnOf: string; // token id, or empty when you can't see whose turn it is
++  moved: number;  // feet walked this turn
++  dashed: number; // extra feet from dashing
++  order: TurnEntry[];
+ }
+ 
+ export interface Collections {
+@@ -67,12 +88,19 @@
+   | { type: 'remove'; collection: Collection; id: string }
+   | { type: 'carve'; cells: string[]; open: boolean }
+   | { type: 'resizeMap'; cols: number; rows: number }
+-  | { type: 'removeImage' };
++  | { type: 'removeImage' }
++  | { type: 'setVision'; on: boolean }
++  | { type: 'forgetExplored' }
++  | { type: 'startCombat' }
++  | { type: 'endCombat' }
++  | { type: 'nextTurn' | 'dash' | 'leaveCombat'; id: string }
++  | { type: 'setInitiative'; id: string; value: number };
+ 
+ export type ServerMessage =
+   | { type: 'whoAreYou'; people: Person[] }
+   | { type: 'welcome'; you: string; personId: string; dm: boolean; map: GameMap;
+-      tokens: Record<string, Token>; characters: Record<string, Character> }
++      tokens: Record<string, Token>; characters: Record<string, Character>; combat: Combat | null }
++  | { type: 'combat'; combat: Combat | null }
+   | { type: 'players'; online: string[]; people: Person[] }
+   | { type: 'map'; map: GameMap }
+   | ({ type: 'added'; by: string } & ForEach<{ [C in Collection]: { item: Collections[C] } }>)
+diff -ruN -x app.js a/web/style.css b/web/style.css
+--- a/web/style.css	2026-12-28 22:32:42.891389087 +0100
++++ b/web/style.css	2026-12-28 22:32:44.107389093 +0100
+@@ -82,7 +82,8 @@
+ #board { position: relative; user-select: none; -webkit-user-select: none; }
+ #board[data-tool="dig"], #board[data-tool="fill"] { cursor: crosshair; touch-action: none; }
+ #board[data-tool="dig"] .token, #board[data-tool="fill"] .token { pointer-events: none; opacity: .5; }
+-#grid, #map-image { position: absolute; inset: 0; width: 100%; height: 100%; }
++#reach { image-rendering: pixelated; pointer-events: none; }
++#grid, #reach, #map-image { position: absolute; inset: 0; width: 100%; height: 100%; }
+ 
+ .token {
+   position: absolute; min-height: 0; padding: 0; margin: 2px; touch-action: none; cursor: grab;
+@@ -96,6 +97,11 @@
+ .token:active { cursor: grabbing; }
+ .token.selected { box-shadow: 0 0 0 3px #e39a17; }
+ .token.mine { z-index: 6; } /* a monster on your square can't bury you */
++.token.turn { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--deep); }
++.token.turn.selected { box-shadow: 0 0 0 3px #e39a17, 0 0 0 6px var(--deep); }
++.token.blocked { filter: grayscale(1); }
++.token.blocked::after { background: var(--blood) !important; }
++@media (prefers-reduced-motion: no-preference) { .token.glide { transition: left .25s, top .25s; } }
+ .token.ghost { opacity: .6; border-style: dashed; border-color: #fff; outline: 1.5px dashed var(--deep); }
+ .token.down { filter: grayscale(1); opacity: .65; }
+ .token small {
+@@ -111,6 +117,24 @@
+   padding: 3px 7px; font-size: 15px; white-space: nowrap; background: var(--deep); color: var(--paper); text-shadow: none;
+ }
+ 
++/* Turns */
++#turns { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 8px 14px; background: var(--paper); border-bottom: 1.5px solid var(--deep); }
++#turn-text { font-size: 20px; font-weight: 700; }
++#turns > div { display: flex; flex-wrap: wrap; gap: 8px; }
++#order { flex-basis: 100%; display: flex; gap: 6px; margin: 0; padding: 0 0 2px; list-style: none; overflow-x: auto; }
++#order li { flex: none; display: flex; align-items: center; border: 1.5px solid var(--line); border-radius: 3px; }
++#order li.current { background: var(--deep); color: var(--paper); border-color: var(--deep); }
++#order li.ghost { border-style: dashed; opacity: .75; }
++#order button { min-height: 34px; padding: 3px 8px; border: 0; background: none; color: inherit; opacity: 1; }
++#order button:hover:not(:disabled) { text-decoration: underline; background: none; }
++#order input, #order span { width: 46px; min-height: 28px; margin-left: 4px; padding: 2px 4px; text-align: center; color: var(--deep); }
++#order span { width: auto; min-width: 30px; color: inherit; font-weight: 700; }
++#in-the-dark { padding: 10px 14px; background: #ffe9bf; }
++
++.check { display: flex; align-items: center; gap: 7px; font-size: 16px; }
++.check input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--deep); }
++.checks { display: flex; flex-wrap: wrap; gap: 8px 20px; }
++
+ #token-bar, #group-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; padding: 10px 14px; background: var(--paper); border-top: 1.5px solid var(--deep); }
+ #token-bar label { flex: 0 1 180px; }
+ #token-bar label:has([type="color"]) { flex-basis: 52px; }

@@ -1,0 +1,87 @@
+--- combat.go	2026-12-28 23:28:29.568120984 +0100
++++ combat.go	2026-12-28 23:28:29.572762443 +0100
+@@ -36,8 +36,11 @@
+ // joinCombat rolls initiative for a token and gives it a place in the order.
+ func (t *Table) joinCombat(tokenID string) {
+ 	roll := rand.IntN(20) + 1
+-	if c, found := t.room.Characters[t.room.Tokens[tokenID].CharacterID]; found {
++	token := t.room.Tokens[tokenID]
++	if c := t.room.Characters[token.CharacterID]; c != nil {
+ 		roll += modifier(c.Dex)
++	} else if m := t.room.Monsters[token.MonsterID]; m != nil {
++		roll += modifier(m.Dex)
+ 	}
+ 	t.room.Combat.Order = append(t.room.Combat.Order, &Entry{TokenID: tokenID, Initiative: roll})
+ 	t.room.Combat.sort()
+@@ -99,9 +102,11 @@
+ 			}
+ 		case "dash":
+ 			if theirTurn && m.ID == c.TurnOf {
+-				if character := t.room.Characters[turnToken.CharacterID]; character != nil {
+-					c.Dashed += character.Speed
+-				}
++				c.Dashed += t.speedOf(turnToken)
++			}
++		case "joinCombat":
++			if from.dm && t.room.Tokens[m.ID] != nil && !t.isInCombat(m.ID) {
++				t.joinCombat(m.ID)
+ 			}
+ 		case "leaveCombat":
+ 			if from.dm {
+@@ -234,8 +239,7 @@
+ 	}
+ 	if c := t.room.Combat; c != nil && t.isInCombat(token.ID) {
+ 		feet := len(path) * feetPerSquare
+-		speed := t.room.Characters[token.CharacterID].Speed
+-		if c.TurnOf != token.ID || c.Moved+feet > speed+c.Dashed {
++		if c.TurnOf != token.ID || c.Moved+feet > t.speedOf(token)+c.Dashed {
+ 			return false
+ 		}
+ 		c.Moved += feet
+@@ -250,6 +254,16 @@
+ 	return true
+ }
+ 
++// countWalk keeps track of the feet a monster walks on its turn. Nothing stops
++// the DM from going further.
++func (t *Table) countWalk(token *Token, toX, toY int) {
++	c := t.room.Combat
++	if c == nil || c.TurnOf != token.ID || token.MonsterID == "" {
++		return
++	}
++	c.Moved += len(newGround(t.room.Map).route(token, toX, toY)) * feetPerSquare
++}
++
+ func (t *Table) isInCombat(tokenID string) bool {
+ 	return slices.ContainsFunc(t.room.Combat.Order, func(e *Entry) bool { return e.TokenID == tokenID })
+ }
+@@ -263,12 +277,16 @@
+ 			break
+ 		}
+ 	}
++	t.moveToFreeSpot(token)
++}
++
++func (t *Table) moveToFreeSpot(token *Token) {
+ 	ground := newGround(t.room.Map)
+ 	best, bestAway := step{token.X, token.Y}, 1e9
+ 	for y := 0; y < ground.rows; y++ {
+ 		for x := 0; x < ground.cols; x++ {
+ 			away := distance(token.X, token.Y, x, y)
+-			if away < bestAway && ground.fits(x, y, token.Size) && !t.isTaken(x, y) {
++			if away < bestAway && ground.fits(x, y, token.Size) && !t.isTaken(x, y, token.Size) {
+ 				best, bestAway = step{x, y}, away
+ 			}
+ 		}
+@@ -276,9 +294,9 @@
+ 	token.X, token.Y = best.x, best.y
+ }
+ 
+-func (t *Table) isTaken(x, y int) bool {
++func (t *Table) isTaken(x, y, size int) bool {
+ 	for _, token := range t.room.Tokens {
+-		if x >= token.X && x < token.X+token.Size && y >= token.Y && y < token.Y+token.Size {
++		if x+size > token.X && x < token.X+token.Size && y+size > token.Y && y < token.Y+token.Size {
+ 			return true
+ 		}
+ 	}

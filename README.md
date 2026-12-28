@@ -1,0 +1,122 @@
+# D&D table
+
+A shared battle map and character sheets for a D&D group. Use Discord for voice, and open this page next to it. The server is written in Go and the page in TypeScript.
+
+## Run it
+
+You need [Go](https://go.dev/dl/) 1.22 or newer.
+
+```
+go run .
+```
+
+Open http://localhost:3000 and enter one of the two codes shown in the terminal:
+
+- The **DM code** lets you change everything. Keep it to yourself.
+- The **player code** is for your friends. They pick their name, and can change only their own characters.
+
+To try both at once, open the second one in a private window. Your game is saved in `data/`. Copy that folder to make a backup.
+
+## Getting around the map
+
+| To do this | Do this |
+| --- | --- |
+| Move the view | Drag an empty part of the map. With the middle mouse button it works anywhere, also while digging. |
+| Zoom | Scroll, pinch on a trackpad, or press + and - |
+| Select several tokens (DM) | Shift-click them, or hold Shift and drag a box around them |
+| Clear the selection | Click an empty part of the map |
+
+## Vision
+
+The DM's "Limit players' vision" box makes the dungeon dark. Players then see only what their own character can see, and rock blocks the view. On the character sheet, tick **Darkvision** or **Carrying a light**. A light also helps friends who can see the lit squares. Explored rooms stay on the map in shadow, without the monsters in them.
+
+The DM always sees everything, with a light shade over the squares that no player sees right now.
+
+With a picture as the map, the server doesn't know where the walls are. Distance and light still count, but walls don't block. The picture is also sent whole, so somebody looking inside their browser could find it. On maps you dig yourself, undiscovered rooms are never sent.
+
+## Monsters (DM)
+
+"Add monsters" opens the library: 341 monsters from the free basic rules, plus your own list. Choose how many, and whether they start hidden.
+
+The Monsters tab lists everything on the map. Click a monster to find it, or open its sheet. Right-click a monster for damage, healing, duplicating, hiding, saving to your own list and deleting. With several selected, the menu works on all of them. Right-click an empty square to add monsters there.
+
+You see exact hit points. Players only see one word: unhurt, hurt, bloodied (half or less), nearly dead (a quarter or less) or down. The numbers are never sent to them.
+
+## The party
+
+The Party tab shows everybody's hit points, armour class, status and spell slots. Set how many slots you have on your sheet, then click the circles to use them.
+
+## Turns and movement
+
+"Start combat" rolls initiative for every token on the map. Change a number if you rolled real dice. Players can then move only on their own turn, and only as far as their speed. Dash adds their speed once more. The DM can always move anything.
+
+Click a character to see where it can walk. Outside combat, players can move freely, but not through rock.
+
+## Work on it
+
+You also need [Node.js](https://nodejs.org) 18 or newer, which is only used to turn TypeScript into JavaScript. Run `npm install` once, then keep two terminals open:
+
+| Terminal | Command | What it does |
+| --- | --- | --- |
+| 1 | `npm run dev` | Rebuilds `web/app.js` whenever you save a `.ts` file |
+| 2 | `go run . -dev` | Runs the server, reading the page from disk |
+
+After changing TypeScript or CSS, refresh the browser. After changing Go, press Ctrl+C in terminal 2 and start it again.
+
+`npm run dev` doesn't check types. Your editor does that while you type, and so does `npm run check`. Run the Go tests with `go test .`.
+
+## Build it for a server
+
+```
+npm run build
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o dnd-table .
+```
+
+`dnd-table` is then one file with the whole page inside it. The server it runs on needs neither Go nor Node.
+
+## How it works
+
+```
+ your browser  --- "move token to 5,3" --->  server  --- "token moved" --->  every browser
+                                               |
+                                               v
+                                         data/room.json
+```
+
+| File | What it does |
+| --- | --- |
+| `table.go` | Every change to the game. Start reading here, at `handle()`. |
+| `access.go` | Who may see and change what |
+| `vision.go` | What each player can see |
+| `combat.go` | Turns, and how far a character can walk |
+| `monsters.go` | Monsters, damage and healing |
+| `types.go` | What a token and a character can have, and their limits |
+| `connection.go` | One WebSocket connection per player |
+| `store.go` | Saves and loads the game |
+| `main.go` | Starts everything, and handles map pictures |
+| `web/src/types.ts` | The TypeScript twin of `types.go` |
+| `web/src/net.ts` | The browser's side of the connection |
+| `web/src/map.ts` | The map and tokens |
+| `web/src/camera.ts` | Moving the view, zooming and the selection box |
+| `web/src/movement.ts` | How far a token can walk, for showing it on the map |
+| `web/src/turns.ts` | The bar with everybody's turns |
+| `web/src/monsters.ts` | The monster panel and library |
+| `web/src/menu.ts` | The right-click menu |
+| `web/src/party.ts` | The party panel |
+| `web/src/health.ts` | Showing hit points and dealing damage |
+| `web/monsters.json` | The monsters from the basic rules |
+| `web/src/sheet.ts` | The character sheet and its rules |
+
+Nothing checks that `types.go` and `types.ts` match, so change them together.
+
+`web/app.js` is generated. Don't edit it by hand.
+
+## Secrets
+
+Hidden tokens, and character sheets that belong to nobody, are only sent to the DM. That happens in `tell()` and `sitDown()`. Never use `broadcast()` for tokens or characters, because it sends to everyone.
+
+`canEditToken` and `canEditCharacter` in `web/src/net.ts` only decide which buttons to show. The rules that count are in `access.go`.
+
+## Licenses
+
+The monsters come from the System Reference Document 5.2.1, see `MONSTERS-LICENSE.txt`. The library shows the required credit, so keep it there. The font has its own license in `FONT-LICENSE.txt`.

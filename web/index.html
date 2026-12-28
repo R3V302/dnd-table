@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>D&amp;D table</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-view="map" data-side="characters">
+
+  <main id="join">
+    <form id="join-form">
+      <h1>Pull up a chair</h1>
+      <label>Room code <input id="code" required autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <p id="join-error" role="alert"></p>
+      <button class="primary">Join the table</button>
+    </form>
+
+    <form id="who-form" hidden>
+      <h1>Who are you?</h1>
+      <div id="known-people">
+        <p>Played here before? Pick your name.</p>
+        <div id="people"></div>
+      </div>
+      <label>New here? Type your name <input id="new-name" required maxlength="30" autocomplete="nickname"></label>
+      <button class="primary">Join as a new player</button>
+    </form>
+  </main>
+
+  <div id="table" hidden>
+    <header>
+      <nav aria-label="View">
+        <button data-show="map">Map</button>
+        <button data-show="characters">Sheets</button>
+      </nav>
+      <p id="players"></p>
+      <p id="status" role="status"></p>
+      <button id="leave">Leave</button>
+    </header>
+
+    <section id="map-side" aria-label="Map">
+      <div id="tools">
+        <div class="group dm-only" role="group" aria-label="Map tool">
+          <button data-tool="move" aria-pressed="true">Move tokens</button>
+          <button data-tool="dig" aria-pressed="false">Dig rooms</button>
+          <button data-tool="fill" aria-pressed="false">Fill with rock</button>
+        </div>
+        <button id="add-token" class="dm-only">Add monsters</button>
+        <button id="start-combat" class="dm-only">Start combat</button>
+        <label class="check dm-only"><input type="checkbox" id="vision"> Limit players’ vision</label>
+        <div class="group" role="group" aria-label="Zoom">
+          <button id="zoom-out" aria-label="Zoom out">−</button>
+          <button id="zoom-in" aria-label="Zoom in">+</button>
+        </div>
+        <details id="map-settings" class="dm-only">
+          <summary>Map settings</summary>
+          <div class="popover">
+            <label>Squares wide <input id="cols" type="number" min="5" max="80"></label>
+            <label>Squares tall <input id="rows" type="number" min="5" max="80"></label>
+            <label class="file">Use a picture as the map
+              <input id="image" type="file" accept="image/png,image/jpeg,image/webp"></label>
+            <button id="remove-image">Remove picture</button>
+            <button id="forget">Forget explored rooms</button>
+            <p id="image-error" role="alert"></p>
+          </div>
+        </details>
+      </div>
+
+      <section id="turns" aria-label="Turns" hidden>
+        <p id="turn-text" role="status"></p>
+        <div>
+          <button id="dash">Dash</button>
+          <button id="next-turn" class="primary">Next turn</button>
+          <button id="end-combat" class="dm-only">End combat</button>
+        </div>
+        <ol id="order"></ol>
+      </section>
+
+      <p id="in-the-dark" hidden>It’s dark. Put your character on the map to look around.</p>
+
+      <div id="scroller">
+        <div id="space">
+          <div id="board">
+            <img id="map-image" alt="" draggable="false" hidden>
+            <canvas id="grid"></canvas>
+            <canvas id="reach"></canvas>
+            <div id="tokens"></div>
+            <div id="select-box" hidden></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="group-bar" hidden>
+        <p id="group-count"></p>
+        <button id="group-reveal">Reveal to players</button>
+        <button id="group-hide">Hide from players</button>
+        <button id="group-remove">Remove from map</button>
+      </div>
+
+      <div id="token-bar" hidden>
+        <p id="token-info"></p>
+        <div id="token-hp">
+          <input id="token-amount" type="number" inputmode="numeric" min="0" max="9999" value="1" aria-label="Amount">
+          <button id="token-damage">Damage</button>
+          <button id="token-heal">Heal</button>
+        </div>
+        <label>Name <input id="token-name" maxlength="40"></label>
+        <label>Size
+          <select id="token-size">
+            <option value="1">Medium or smaller</option>
+            <option value="2">Large</option>
+            <option value="3">Huge</option>
+            <option value="4">Gargantuan</option>
+          </select>
+        </label>
+        <label>Colour <input id="token-color" type="color"></label>
+        <!-- Your turn: the Hide / Reveal button goes here. See the README. -->
+        <button id = "toggle-hidden" class = "dm-only"></button>
+        <button id="open-sheet">Open sheet</button>
+        <button id="remove-token">Remove from map</button>
+      </div>
+    </section>
+
+    <aside id="sheet-side" aria-label="Sheets">
+      <div id="side-tabs" class="group" role="group" aria-label="Panel">
+        <button data-side-tab="characters">Characters</button>
+        <button data-side-tab="party">Party</button>
+        <button data-side-tab="monsters" class="dm-only">Monsters</button>
+      </div>
+
+      <section id="side-characters">
+      <div id="picker">
+        <select id="character-select" aria-label="Character"></select>
+        <button id="new-character">New character</button>
+      </div>
+      <p id="no-character">No characters yet. Make one, then put it on the map.</p>
+      <form id="sheet" hidden></form>
+      </section>
+
+      <section id="side-party">
+        <p id="no-party">No party yet. Characters show up here once a player has one.</p>
+        <ul id="party-list" class="cards"></ul>
+      </section>
+
+      <section id="side-monsters">
+        <div id="monster-list-view">
+          <button id="open-library" class="primary">Add monsters</button>
+          <p id="no-monsters">No monsters on the map yet.</p>
+          <ul id="monster-list" class="mobs"></ul>
+        </div>
+
+        <div id="monster-sheet" hidden>
+          <button class="back-to-monsters">Back to all monsters</button>
+          <form id="monster-form"></form>
+        </div>
+
+        <div id="monster-library" hidden>
+          <button class="back-to-monsters">Back to all monsters</button>
+          <div class="row">
+            <label>How many <input id="library-count" type="number" inputmode="numeric" min="1" max="20" value="1"></label>
+            <label class="check"><input id="library-hidden" type="checkbox" checked> Start hidden</label>
+          </div>
+          <p id="library-done" role="status"></p>
+          <h2>Your monsters</h2>
+          <p id="no-own">Make your own, or save one from the map to use it again.</p>
+          <ul id="own-list" class="mobs"></ul>
+          <button id="new-own">Make a monster</button>
+          <h2>From the basic rules</h2>
+          <div class="row">
+            <label>Search <input id="library-search" type="search"></label>
+            <label>Challenge <select id="library-cr"><option value="">Any</option></select></label>
+          </div>
+          <ul id="library-list" class="mobs"></ul>
+          <p id="library-note"></p>
+          <p class="legal">This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd">dndbeyond.com/srd</a>. The SRD 5.2.1 is licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode">Creative Commons Attribution 4.0 International License</a>.</p>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <div id="menu" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

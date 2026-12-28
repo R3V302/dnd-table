@@ -1,0 +1,142 @@
+// What the browser and server say to each other.
+// The Go version of these lives in types.go. Change both together.
+
+export interface Token {
+  id: string;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+  size: number;
+  characterId: string;
+  monsterId: string;
+  hidden: boolean; // only the DM can see it
+  health: string;  // "bloodied" and so on, for monsters
+}
+
+export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
+
+export interface Character extends Record<Ability, number> {
+  id: string;
+  ownerId: string; // the person who plays it, or empty
+  name: string;
+  className: string;
+  species: string;
+  background: string;
+  level: number;
+  ac: number;
+  hp: number;
+  maxHp: number;
+  tempHp: number;
+  speed: number;
+  darkvision: boolean;
+  light: boolean; // carries a torch or something like it
+  saves: Ability[];
+  skills: string[];
+  expertise: string[];
+  status: string;      // such as "poisoned" or "concentrating"
+  slots: number[];     // spell slots of level 1 to 9
+  slotsUsed: number[]; // how many of those are used
+  attacks: string;
+  spells: string;
+  equipment: string;
+  features: string;
+  notes: string;
+}
+
+// A monster's numbers. Only the DM's browser ever gets these.
+export interface Monster extends Record<Ability, number> {
+  id: string;
+  saved: boolean; // in the DM's own list, and not on the map
+  name: string;
+  kind: string;
+  cr: string;
+  color: string;
+  size: number;
+  ac: number;
+  hp: number;
+  maxHp: number;
+  tempHp: number;
+  speed: number;
+  status: string;
+  traits: string;
+  actions: string;
+  notes: string;
+}
+
+// What it takes to put one on the map. The entries in monsters.json have this.
+export type LibraryMonster = Partial<Monster> & Pick<Monster, 'name' | 'kind' | 'cr' | 'maxHp'>;
+
+// A player the server remembers between visits.
+export interface Person {
+  id: string;
+  name: string;
+}
+
+export interface GameMap {
+  cols: number;
+  rows: number;
+  floor: string[]; // open squares, written as "x,y"
+  image: { id: string; type: string } | null;
+  vision: boolean; // players only see what their character sees
+  // How well each square is seen, one line of text per row, or null when vision
+  // is off. 0 = never seen, 1 = remembered, 2 = dimly, 3 = clearly.
+  sight: string[] | null;
+}
+
+export interface TurnEntry {
+  tokenId: string;
+  name: string;
+  initiative: number;
+  canEdit: boolean;
+}
+
+export interface Combat {
+  round: number;
+  turnOf: string; // token id, or empty when you can't see whose turn it is
+  moved: number;  // feet walked this turn
+  dashed: number; // extra feet from dashing
+  order: TurnEntry[];
+}
+
+export interface Collections {
+  tokens: Token;
+  characters: Character;
+  monsters: Monster;
+}
+export type Collection = keyof Collections;
+
+// One version of a message for tokens and one for characters, so TypeScript
+// notices if you send a token field to a character.
+type ForEach<Extra extends { [C in Collection]: object }> =
+  { [C in Collection]: { collection: C } & Extra[C] }[Collection];
+
+export type ClientMessage =
+  | { type: 'join'; code: string; personId: string; name: string }
+  | ({ type: 'add' } & ForEach<{ [C in Collection]: { fields: Partial<Collections[C]> } }>)
+  | ({ type: 'update'; id: string } & ForEach<{ [C in Collection]: { fields: Partial<Collections[C]> } }>)
+  | { type: 'remove'; collection: Collection; id: string }
+  | { type: 'carve'; cells: string[]; open: boolean }
+  | { type: 'resizeMap'; cols: number; rows: number }
+  | { type: 'removeImage' }
+  | { type: 'setVision'; on: boolean }
+  | { type: 'forgetExplored' }
+  | { type: 'startCombat' }
+  | { type: 'endCombat' }
+  | { type: 'nextTurn' | 'dash' | 'joinCombat' | 'leaveCombat'; id: string }
+  | { type: 'hurt'; collection: 'characters' | 'monsters'; ids: string[]; value: number }
+  | { type: 'deploy'; fields: Partial<Monster>; x: number; y: number; count: number; on: boolean }
+  | { type: 'duplicate'; ids: string[] }
+  | { type: 'setInitiative'; id: string; value: number };
+
+export type ServerMessage =
+  | { type: 'whoAreYou'; people: Person[] }
+  | { type: 'welcome'; you: string; personId: string; dm: boolean; map: GameMap;
+      tokens: Record<string, Token>; characters: Record<string, Character>;
+      monsters: Record<string, Monster>; combat: Combat | null }
+  | { type: 'combat'; combat: Combat | null }
+  | { type: 'players'; online: string[]; people: Person[] }
+  | { type: 'map'; map: GameMap }
+  | ({ type: 'added'; by: string } & ForEach<{ [C in Collection]: { item: Collections[C] } }>)
+  | ({ type: 'updated'; id: string; by: string } & ForEach<{ [C in Collection]: { fields: Partial<Collections[C]> } }>)
+  | { type: 'removed'; collection: Collection; id: string };

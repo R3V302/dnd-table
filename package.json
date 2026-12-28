@@ -1,0 +1,14 @@
+{
+  "name": "dnd-table-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc",
+    "build": "tsc && esbuild web/src/main.ts --bundle --outfile=web/app.js",
+    "dev": "esbuild web/src/main.ts --bundle --outfile=web/app.js --sourcemap=inline --watch"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

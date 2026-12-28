@@ -1,0 +1,53 @@
+--- README.md	2026-12-28 23:28:29.569106528 +0100
++++ README.md	2026-12-28 23:28:29.574440102 +0100
+@@ -34,6 +34,18 @@
+ 
+ With a picture as the map, the server doesn't know where the walls are. Distance and light still count, but walls don't block. The picture is also sent whole, so somebody looking inside their browser could find it. On maps you dig yourself, undiscovered rooms are never sent.
+ 
++## Monsters (DM)
++
++"Add monsters" opens the library: 341 monsters from the free basic rules, plus your own list. Choose how many, and whether they start hidden.
++
++The Monsters tab lists everything on the map. Click a monster to find it, or open its sheet. Right-click a monster for damage, healing, duplicating, hiding, saving to your own list and deleting. With several selected, the menu works on all of them. Right-click an empty square to add monsters there.
++
++You see exact hit points. Players only see one word: unhurt, hurt, bloodied (half or less), nearly dead (a quarter or less) or down. The numbers are never sent to them.
++
++## The party
++
++The Party tab shows everybody's hit points, armour class, status and spell slots. Set how many slots you have on your sheet, then click the circles to use them.
++
+ ## Turns and movement
+ 
+ "Start combat" rolls initiative for every token on the map. Change a number if you rolled real dice. Players can then move only on their own turn, and only as far as their speed. Dash adds their speed once more. The DM can always move anything.
+@@ -77,6 +89,7 @@
+ | `access.go` | Who may see and change what |
+ | `vision.go` | What each player can see |
+ | `combat.go` | Turns, and how far a character can walk |
++| `monsters.go` | Monsters, damage and healing |
+ | `types.go` | What a token and a character can have, and their limits |
+ | `connection.go` | One WebSocket connection per player |
+ | `store.go` | Saves and loads the game |
+@@ -87,6 +100,11 @@
+ | `web/src/camera.ts` | Moving the view, zooming and the selection box |
+ | `web/src/movement.ts` | How far a token can walk, for showing it on the map |
+ | `web/src/turns.ts` | The bar with everybody's turns |
++| `web/src/monsters.ts` | The monster panel and library |
++| `web/src/menu.ts` | The right-click menu |
++| `web/src/party.ts` | The party panel |
++| `web/src/health.ts` | Showing hit points and dealing damage |
++| `web/monsters.json` | The monsters from the basic rules |
+ | `web/src/sheet.ts` | The character sheet and its rules |
+ 
+ Nothing checks that `types.go` and `types.ts` match, so change them together.
+@@ -99,9 +117,6 @@
+ 
+ `canEditToken` and `canEditCharacter` in `web/src/net.ts` only decide which buttons to show. The rules that count are in `access.go`.
+ 
+-## Exercise: temporary hit points
++## Licenses
+ 
+-1. `types.go`: add `TempHP int` with the tag `json:"tempHp"` to `Character`, and clamp it from 0 to 999 in `tidy()`.
+-2. `web/src/types.ts`: add `tempHp: number;` to `Character`.
+-3. `web/src/sheet.ts`: add a `numberField('tempHp', 'Temporary', 0, 999)` below the `maxHp` one.
+-4. Make the `damage` button use up temporary hit points first.
++The monsters come from the System Reference Document 5.2.1, see `MONSTERS-LICENSE.txt`. The library shows the required credit, so keep it there. The font has its own license in `FONT-LICENSE.txt`.
