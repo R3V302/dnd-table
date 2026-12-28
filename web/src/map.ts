@@ -228,16 +228,18 @@ function drawTokenBar() {
   const token = game.tokens[selected];
   const character = token && game.characters[token.characterId];
   const mine = !!token && canEditToken(token);
-  $('token-bar').hidden = !mine && !character; // nothing to offer
+  $('token-bar').hidden = !token;
   if (!token) return;
+  $('token-info').textContent = `${character?.name || token.name}: ${describe(token)}`;
+  $('token-hp').hidden = !mine || !numbersOf(token);
   // A player's character takes its name from the sheet. For everything else,
   // this is the name that players see.
-  $('toggle-hidden').textContent = token.hidden ? 'Reveal to players' : 'Hide from players';
   nameInput.closest('label')!.hidden = !game.dm || !!character?.ownerId;
-  sizeInput.closest('label')!.hidden = !mine;
+  sizeInput.closest('label')!.hidden = !game.dm;
   colorInput.closest('label')!.hidden = !mine;
   $('remove-token').hidden = !mine;
-  $('open-sheet').hidden = !character;
+  $('open-sheet').hidden = !character && !game.monsters[token.monsterId];
+  $('toggle-hidden').textContent = token.hidden ? 'Reveal to players' : 'Hide from players';
   if (document.activeElement !== nameInput) nameInput.value = token.name;
   sizeInput.value = String(token.size);
   colorInput.value = token.color;
