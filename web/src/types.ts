@@ -173,6 +173,9 @@ export interface GameMap {
   rows: number;
   floor: string[]; // open squares, written as "x,y"
   image: { id: string; type: string } | null;
+  floorLook: string; // names from looks.ts, or empty for plain
+  rockLook: string;
+  paint: Record<string, string> | null; // squares that look different, by "x,y"
   vision: boolean; // players only see what their character sees
   // How well each square is seen, one line of text per row, or null when vision
   // is off. 0 = never seen, 1 = remembered, 2 = dimly, 3 = clearly.
@@ -241,7 +244,8 @@ export type ClientMessage =
   | ({ type: 'add' } & ForEach<{ [C in Collection]: { fields: Partial<Collections[C]> } }>)
   | ({ type: 'update'; id: string; on?: boolean } & ForEach<{ [C in Collection]: { fields: Partial<Collections[C]> } }>)
   | { type: 'remove'; collection: Collection; id: string }
-  | { type: 'carve'; cells: string[]; open: boolean }
+  | { type: 'carve'; cells: string[]; open: boolean; kind: string }
+  | { type: 'paintAll'; open: boolean; kind: string }
   | { type: 'resizeMap'; cols: number; rows: number }
   | { type: 'removeImage' }
   | { type: 'setVision'; on: boolean }
