@@ -406,8 +406,12 @@ func (t *Table) cast(m Message, from *Player) {
 		t.log(entry)
 		cast.Total = entry.Total
 		for i, token := range chosen {
-			if (c.Spare || c.Heal && c.hasCells()) && caster != nil && (t.sideOf(token) == t.sideOf(caster)) != c.Heal {
-				continue // Spirit Guardians spares your friends, and Mass Healing Word is for them
+			// Spirit Guardians spares your friends, and Mass Healing Word is for them.
+			if caster != nil && c.Heal && c.hasCells() && t.sideOf(token) != t.sideOf(caster) {
+				continue
+			}
+			if caster != nil && c.Spare && t.spares(t.sideOf(caster), token) {
+				continue
 			}
 			amount := entry.Total
 			if c.Rays > 1 { // darts, shared out between the targets

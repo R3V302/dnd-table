@@ -1580,6 +1580,29 @@
   on("tokens", draw4);
   on("players", draw4);
 
+  // web/src/people.ts
+  var PEOPLE = [
+    { name: "Villager", like: "Commoner", color: "#8a6d3b", notes: "Knows the local gossip." },
+    { name: "Trader", like: "Commoner", color: "#6b4aa0", notes: "Buys and sells. Write down what is for sale here." },
+    { name: "Innkeeper", like: "Commoner", color: "#a0522d", notes: "A bed, a hot meal and the latest rumours." },
+    { name: "Blacksmith", like: "Commoner", color: "#4d5b66", notes: "Weapons, armour and repairs." },
+    { name: "Farmer", like: "Commoner", color: "#6b7a2a", notes: "Has trouble with something in the fields." },
+    { name: "Sage", like: "Commoner", color: "#1d5fa8", notes: "Knows about old places and strange things." },
+    { name: "Healer", like: "Priest Acolyte", color: "#2a8a86", notes: "Can patch the party up." },
+    { name: "Priest", like: "Priest", color: "#b8860b", notes: "" },
+    { name: "Town guard", like: "Guard", color: "#2f5d8a", notes: "Keeps the peace, and asks what you are doing here." },
+    { name: "Noble", like: "Noble", color: "#8e2f6b", notes: "Has money, and wants something done quietly." },
+    { name: "Guide", like: "Scout", color: "#3f6b3a", notes: "Knows the way." },
+    { name: "Riding Horse", like: "Riding Horse", color: "#8a5a2b", notes: "" },
+    { name: "Mule", like: "Mule", color: "#7a6a58", notes: "" },
+    { name: "Dog", like: "Mastiff", color: "#a0703a", notes: "" },
+    { name: "Cat", like: "Cat", color: "#55504a", notes: "" }
+  ];
+  var people = (library2) => PEOPLE.flatMap(({ like, ...person }) => {
+    const same = library2.find((monster) => monster.name === like);
+    return same ? [{ ...same, ...person, side: "neutral" }] : [];
+  });
+
   // web/src/monsters.ts
   var view = "list";
   var current3 = "";
@@ -1612,9 +1635,10 @@
     $("no-monsters").hidden = tokens.length > 0;
     refill($("monster-list"), tokens.map((token) => {
       const monster = game.monsters[token.monsterId];
-      const notes = [token.hidden ? "hidden" : "", monster.status].filter(Boolean).join(", ");
+      const notes = [token.side, token.hidden ? "hidden" : "", monster.status].filter(Boolean).join(", ");
       const dot = make("span", { className: "dot" });
       dot.style.background = token.color;
+      dot.dataset.side = token.side;
       const find2 = make(
         "button",
         { className: "mob", title: "Show on the map", onclick: () => showToken(token.id) },
@@ -1647,7 +1671,7 @@
   var sheet2 = $("monster-form");
   sheet2.innerHTML = `
   <div class="name-row" id="mob-token-name"><label>Name players see<input id="mob-name" maxlength="40"></label></div>
-  <div class="row">${words("name", "Monster")}${words("kind", "Kind")}</div>
+  <div class="row">${words("name", "Creature")}${words("kind", "Kind")}</div>
   <div class="hit-points">
     <div class="hp-fields three">
       ${number2("hp", "Hit points", 0, 9999)}${number2("maxHp", "Maximum", 1, 9999)}${number2("tempHp", "Temporary", 0, 999)}
@@ -1661,6 +1685,8 @@
   <div class="row three">
     ${number2("ac", "Armour Class", 0, 40)}${number2("speed", "Speed (ft)", 0, 200)}${words("cr", "Challenge")}
   </div>
+  <label>Attitude to the party<select id="mob-side"><option value="">Hostile</option>
+    <option value="neutral">Neutral</option><option value="friendly">Friendly</option></select></label>
   <label>Status, such as poisoned<input data-field="status" maxlength="100"></label>
   <div class="abilities small">
     ${ABILITIES2.map((key) => `<div><b>${key.toUpperCase()}</b><button type="button" class="ability-roll" data-check="${key}"><output data-mod="${key}"></output></button>
@@ -1671,16 +1697,18 @@
   ${lines("traits", "Traits")}
   ${lines("notes", "Your notes")}
   <div class="sheet-end">
-    <button type="button" id="mob-save">Save to my monsters</button>
+    <button type="button" id="mob-save">Save to my creatures</button>
     <button type="button" id="mob-delete">Delete</button>
   </div>`;
   var nameBox = $("mob-name");
   var amountBox = $("mob-amount");
+  var sideBox = $("mob-side");
   function drawSheet() {
     const monster = game.monsters[current3];
     const token = tokenOf(current3);
     $("mob-token-name").hidden = !token;
     if (token && document.activeElement !== nameBox) nameBox.value = token.name;
+    sideBox.value = token?.side ?? monster.side;
     for (const input of sheet2.querySelectorAll("[data-field]")) {
       if (input !== document.activeElement) input.value = String(monster[input.dataset.field]);
     }
@@ -1717,6 +1745,12 @@
     const token = tokenOf(current3);
     if (token) change({ type: "update", collection: "tokens", id: token.id, fields: { name: nameBox.value } });
   };
+  sideBox.onchange = () => {
+    const token = tokenOf(current3);
+    const fields2 = { side: sideBox.value };
+    if (token) change({ type: "update", collection: "tokens", id: token.id, fields: fields2 });
+    else change({ type: "update", collection: "monsters", id: current3, fields: fields2 });
+  };
   var hurtCurrent = (amount) => {
     const token = tokenOf(current3);
     if (token) hurtTokens([token.id], amount);
@@ -1742,6 +1776,7 @@
         hp: monster.maxHp,
         tempHp: 0,
         status: "",
+        side: token?.side ?? monster.side,
         size: token?.size ?? monster.size,
         color: token?.color ?? monster.color
       }
@@ -1754,6 +1789,7 @@
   var challenge = $("library-cr");
   var count3 = $("library-count");
   var startHidden = $("library-hidden");
+  var sideSelect = $("library-side");
   async function openLibrary(at = null) {
     spot = at;
     show("library");
@@ -1762,6 +1798,7 @@
         const answer2 = await fetch("monsters.json");
         if (!answer2.ok) throw new Error();
         library = await answer2.json();
+        refill($("people-library"), people(library).map((person) => libraryRow(person, `people ${person.name}`)));
       } catch {
         $("library-note").textContent = "The list of monsters could not be loaded. Refresh the page to try again.";
         return;
@@ -1800,7 +1837,7 @@
     const how = Math.max(1, Math.min(20, Math.round(Number(count3.value)) || 1));
     change({
       type: "deploy",
-      fields: { ...monster, notes: monster.notes ?? "" },
+      fields: { ...monster, notes: monster.notes ?? "", ...sideSelect.value !== "usual" && { side: sideSelect.value } },
       ...spot ?? viewCentre(),
       count: how,
       on: startHidden.checked
@@ -1812,7 +1849,7 @@
   $("add-token").onclick = () => openLibrary();
   $("new-own").onclick = () => {
     openNext = true;
-    change({ type: "add", collection: "monsters", fields: { name: "New monster" } });
+    change({ type: "add", collection: "monsters", fields: { name: "New creature" } });
   };
   var openNext = false;
   on("monsters", (message) => {
@@ -2153,6 +2190,13 @@
     if (game.dm) {
       const monsters = tokens.filter((token) => game.monsters[token.monsterId]).map((token) => token.id);
       if (monsters.length) items2.push(item("Duplicate", () => change({ type: "duplicate", ids: monsters })));
+      const sides = [["", "Make hostile"], ["neutral", "Make neutral"], ["friendly", "Make friendly"]];
+      for (const [side, text2] of sides) {
+        const others = tokens.filter((token) => monsters.includes(token.id) && token.side !== side);
+        if (others.length) items2.push(item(text2, () => {
+          for (const { id } of others) change({ type: "update", collection: "tokens", id, fields: { side } });
+        }));
+      }
       const setHidden2 = (hidden) => () => {
         for (const { id } of tokens) change({ type: "update", collection: "tokens", id, fields: { hidden } });
       };
@@ -2167,7 +2211,7 @@
         if (watching.length) items2.push(item("Add to the fight", send2("joinCombat", watching)));
         if (fighting.length) items2.push(item("Take out of the fight", send2("leaveCombat", fighting)));
       }
-      if (one && monsters.length) items2.push(item("Save to my monsters", () => saveToList(one.monsterId)));
+      if (one && monsters.length) items2.push(item("Save to my creatures", () => saveToList(one.monsterId)));
     }
     const title = one ? character2?.name || one.name : `${tokens.length} tokens`;
     const what = one?.characterId ? "Remove from map" : "Delete";
@@ -2181,7 +2225,7 @@
     const thing = thingAt(square) ?? areaAt(square);
     if (thing) return openThingMenu(event, thing);
     open3(event, "This spot", [
-      item("Add monsters here", () => openLibrary(square)),
+      item("Add creatures here", () => openLibrary(square)),
       item("Add a door", () => addThing("door", square)),
       item("Add stairs or a portal", () => addThing("stairs", square)),
       item("Add a light", () => addThing("light", square)),
@@ -2782,7 +2826,8 @@
       if (numbers) hp.style.setProperty("--hp", String(Math.min(1, numbers.hp / numbers.maxHp)));
       else if (token.health && token.health !== "unhurt") label.textContent += `, ${token.health}`;
       el.dataset.health = numbers ? "" : token.health;
-      el.setAttribute("aria-label", name + (describe(token) ? `, ${describe(token)}` : "") + token.conditions.map((condition) => `, ${condition}`).join("") + (token.hidden ? ", hidden from players" : ""));
+      el.setAttribute("aria-label", name + (describe(token) ? `, ${describe(token)}` : "") + token.conditions.map((condition) => `, ${condition}`).join("") + (token.side && !token.characterId ? `, ${token.side}` : "") + (token.hidden ? ", hidden from players" : ""));
+      el.dataset.side = token.characterId ? "" : token.side;
       el.classList.toggle("ghost", token.hidden);
       el.classList.toggle("mine", !game.dm && canEditToken(token));
       el.classList.toggle("selected", selection.has(token.id));
@@ -3243,7 +3288,7 @@
     const { combat } = game;
     $("turns").hidden = !combat;
     startButton.hidden = !!combat;
-    startButton.disabled = Object.keys(game.tokens).length === 0;
+    startButton.disabled = !Object.values(game.tokens).some((token2) => token2.characterId || token2.side !== "neutral");
     document.title = "D&D table";
     if (!combat) return;
     const token = game.tokens[combat.turnOf];

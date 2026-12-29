@@ -15,22 +15,25 @@ type Slain struct {
 }
 
 // countSlain runs whenever a monster's hit points change. One that gets up
-// again before the DM gave the experience doesn't count.
+// again before the DM gave the experience doesn't count, and neither does one
+// that isn't hostile.
 func (t *Table) countSlain(monster *Monster) {
 	if monster.Saved || monster.Rewarded {
 		return
 	}
+	name, side := monster.Name, monster.Side
+	for _, token := range t.scene.Tokens {
+		if token.MonsterID == monster.ID {
+			name, side = token.Name, token.Side
+		}
+	}
+	// Nobody learns anything from killing a villager.
+	counts := monster.HP == 0 && side == ""
 	i := slices.IndexFunc(t.room.Slain, func(s Slain) bool { return s.ID == monster.ID })
 	switch {
-	case monster.HP == 0 && i < 0:
-		name := monster.Name
-		for _, token := range t.scene.Tokens {
-			if token.MonsterID == monster.ID {
-				name = token.Name
-			}
-		}
+	case counts && i < 0:
 		t.room.Slain = append(slices.Clone(t.room.Slain), Slain{monster.ID, name, xpForCR[monster.CR]})
-	case monster.HP > 0 && i >= 0:
+	case !counts && i >= 0:
 		t.room.Slain = slices.Delete(slices.Clone(t.room.Slain), i, i+1)
 	default:
 		return

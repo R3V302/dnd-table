@@ -15,7 +15,7 @@ function draw() {
   const { combat } = game;
   $('turns').hidden = !combat;
   startButton.hidden = !!combat;
-  startButton.disabled = Object.keys(game.tokens).length === 0;
+  startButton.disabled = !Object.values(game.tokens).some((token) => token.characterId || token.side !== 'neutral');
   document.title = 'D&D table';
   if (!combat) return;
 

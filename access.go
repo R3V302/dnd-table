@@ -42,6 +42,7 @@ func (token *Token) keepSecretFields(before Token) {
 	token.CharacterID = before.CharacterID
 	token.Size = before.Size
 	token.Name = before.Name
+	token.Side = before.Side
 }
 
 // tell brings every player up to date about one token or character. Each

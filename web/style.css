@@ -110,6 +110,11 @@ summary::-webkit-details-marker { display: none; }
 }
 .token small { display: none; }
 .token:hover small, .token.named small, .token:focus-visible small { display: block; z-index: 4; }
+/* Villagers and allies are square, so you see at once who isn't an enemy */
+.token:is([data-side="neutral"], [data-side="friendly"]) { border-radius: 24%; }
+.token[data-side="friendly"] { border-color: #57d68d; outline: 1.5px solid var(--deep); }
+.dot:is([data-side="neutral"], [data-side="friendly"]) { border-radius: 24%; }
+.dot[data-side="friendly"] { border-color: #2f9e5f; }
 /* the exact bar, for those who may know */
 .token i { position: absolute; left: 8%; right: 8%; bottom: -3px; height: 6px; border: 1px solid var(--deep);
   background: linear-gradient(90deg, #3fae6d calc(var(--hp) * 100%), #fff 0); }
@@ -280,6 +285,8 @@ body:not([data-side="dice"]) #side-dice, body:not([data-side="watch"]) #side-wat
 #library-done:empty, #library-note:empty { display: none; }
 #library-done { font-weight: 700; }
 #side-monsters .row { align-items: end; }
+#townsfolk summary { display: block; width: max-content; }
+#townsfolk[open] summary { background: var(--deep); color: var(--paper); margin-bottom: 10px; }
 #side-monsters .check { min-height: 38px; }
 
 .mobs, .cards { display: grid; margin: 0; padding: 0; list-style: none; }

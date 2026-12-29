@@ -130,11 +130,17 @@ The DM always sees everything, with a light shade over the squares that no playe
 
 With a picture as the map, the server doesn't know where the walls are. Distance and light still count, but walls don't block. The picture is also sent whole, so somebody looking inside their browser could find it. On maps you dig yourself, undiscovered rooms are never sent.
 
-## Monsters (DM)
+## Monsters and villagers (DM)
 
-"Add monsters" opens the library: 341 monsters from the free basic rules, plus your own list. Choose how many, and whether they start hidden.
+"Add creatures" opens the library: villagers, traders and animals, 341 monsters from the free basic rules, plus your own list. Choose how many, and whether they start hidden.
 
-The Monsters tab lists everything on the map. Click a monster to find it, or open its sheet. Right-click a monster for damage, healing, duplicating, hiding, saving to your own list and deleting. With several selected, the menu works on all of them. Right-click an empty square to add monsters there.
+The Creatures tab lists everything on the map. Click a monster to find it, or open its sheet. Right-click a monster for damage, healing, duplicating, hiding, saving to your own list and deleting. With several selected, the menu works on all of them. Right-click an empty square to add monsters there.
+
+A creature is hostile, neutral or friendly. Right-click it to change that at any moment, such as when the party talks a bandit round. Neutral and friendly ones have a square token, and friendly ones a green edge. Everybody sees this, so leave a traitor friendly until the truth comes out.
+
+- **Neutral** creatures stay out of a fight until you right-click them and choose "Add to the fight".
+- **Friendly** ones join in, and you play them. Healing for the whole party reaches them too.
+- Neither gives experience, and spells like Spirit Guardians leave them alone when the party casts them. A Fireball doesn't.
 
 You see exact hit points. Players only see one word: unhurt, hurt, bloodied (half or less), nearly dead (a quarter or less) or down. The numbers are never sent to them.
 

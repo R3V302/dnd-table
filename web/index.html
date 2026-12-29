@@ -46,7 +46,7 @@
           <button data-tool="dig" aria-pressed="false">Dig rooms</button>
           <button data-tool="fill" aria-pressed="false">Fill with rock</button>
         </div>
-        <button id="add-token" class="dm-only">Add monsters</button>
+        <button id="add-token" class="dm-only">Add creatures</button>
         <button id="start-combat" class="dm-only">Start combat</button>
         <label class="check dm-only"><input type="checkbox" id="vision"> Limit players’ vision</label>
         <div class="group" role="group" aria-label="Zoom">
@@ -180,7 +180,7 @@
         <button data-side-tab="characters">Characters</button>
         <button data-side-tab="party">Party</button>
         <button data-side-tab="dice">Dice</button>
-        <button data-side-tab="monsters" class="dm-only">Monsters</button>
+        <button data-side-tab="monsters" class="dm-only">Creatures</button>
         <button data-side-tab="watch" class="dm-only">DM log</button>
       </div>
 
@@ -198,7 +198,7 @@
         <ul id="party-list" class="cards"></ul>
         <div id="progress" class="dm-only">
           <h2>Experience</h2>
-          <p id="no-slain">Monsters show up here when they reach 0 hit points.</p>
+          <p id="no-slain">Hostile monsters show up here when they reach 0 hit points.</p>
           <ul id="slain" class="mobs"></ul>
           <form id="xp-form">
             <label>Extra XP, such as for a quest <input id="xp-extra" type="number" inputmode="numeric" min="-999999" max="999999" value="0" required></label>
@@ -241,27 +241,34 @@
 
       <section id="side-monsters">
         <div id="monster-list-view">
-          <button id="open-library" class="primary">Add monsters</button>
-          <p id="no-monsters">No monsters on the map yet.</p>
+          <button id="open-library" class="primary">Add creatures</button>
+          <p id="no-monsters">No creatures on the map yet.</p>
           <ul id="monster-list" class="mobs"></ul>
         </div>
 
         <div id="monster-sheet" hidden>
-          <button class="back-to-monsters">Back to all monsters</button>
+          <button class="back-to-monsters">Back to all creatures</button>
           <form id="monster-form"></form>
         </div>
 
         <div id="monster-library" hidden>
-          <button class="back-to-monsters">Back to all monsters</button>
+          <button class="back-to-monsters">Back to all creatures</button>
           <div class="row">
             <label>How many <input id="library-count" type="number" inputmode="numeric" min="1" max="20" value="1"></label>
             <label class="check"><input id="library-hidden" type="checkbox" checked> Start hidden</label>
           </div>
+          <label>Attitude to the party <select id="library-side">
+            <option value="usual">The usual: villagers neutral, monsters hostile</option>
+            <option value="">Hostile</option><option value="neutral">Neutral</option><option value="friendly">Friendly</option></select></label>
           <p id="library-done" role="status"></p>
-          <h2>Your monsters</h2>
+          <h2>Your creatures</h2>
           <p id="no-own">Make your own, or save one from the map to use it again.</p>
           <ul id="own-list" class="mobs"></ul>
-          <button id="new-own">Make a monster</button>
+          <button id="new-own">Make a creature</button>
+          <details id="townsfolk">
+            <summary>People and animals, such as a trader</summary>
+            <ul id="people-library" class="mobs"></ul>
+          </details>
           <h2>From the basic rules</h2>
           <div class="row">
             <label>Search <input id="library-search" type="search"></label>

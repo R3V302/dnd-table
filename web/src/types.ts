@@ -13,7 +13,11 @@ export interface Token {
   hidden: boolean; // only the DM can see it
   health: string;  // "bloodied" and so on, for monsters
   conditions: string[]; // such as "prone", see conditions.ts
+  side: Side;
 }
+
+// How a creature feels about the party. Empty means hostile.
+export type Side = '' | 'neutral' | 'friendly';
 
 export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
 
@@ -90,6 +94,7 @@ export interface Monster extends Record<Ability, number> {
   cr: string;
   color: string;
   size: number;
+  side: Side; // for its token
   ac: number;
   hp: number;
   maxHp: number;

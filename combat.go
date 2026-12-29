@@ -47,12 +47,18 @@ func (t *Table) feetLeft(token *Token, entry *TurnEntry) int {
 }
 
 func (t *Table) startCombat() {
-	if t.scene.Combat != nil || len(t.scene.Tokens) == 0 {
+	if t.scene.Combat != nil {
 		return
 	}
 	t.scene.Combat = &Combat{Round: 1}
-	for id := range t.scene.Tokens {
-		t.joinCombat(id)
+	for id, token := range t.scene.Tokens {
+		if token.Side != "neutral" { // the DM can still add them
+			t.joinCombat(id)
+		}
+	}
+	if len(t.scene.Combat.Order) == 0 {
+		t.scene.Combat = nil
+		return
 	}
 	t.scene.Combat.TurnOf = t.scene.Combat.Order[0].TokenID
 }

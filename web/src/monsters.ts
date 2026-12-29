@@ -6,7 +6,8 @@ import { game, on, change } from './net';
 import { amountIn, healthBar, hurtTokens } from './health';
 import { drawAttacks } from './attacks';
 import { isSelected, showToken, viewCentre } from './map';
-import type { Ability, LibraryMonster, Monster, Token } from './types';
+import type { Ability, LibraryMonster, Monster, Side, Token } from './types';
+import { people } from './people';
 
 type View = 'list' | 'sheet' | 'library';
 let view: View = 'list';
@@ -47,9 +48,10 @@ function drawList() {
   $('no-monsters').hidden = tokens.length > 0;
   refill($('monster-list'), tokens.map((token) => {
     const monster = game.monsters[token.monsterId];
-    const notes = [token.hidden ? 'hidden' : '', monster.status].filter(Boolean).join(', ');
+    const notes = [token.side, token.hidden ? 'hidden' : '', monster.status].filter(Boolean).join(', ');
     const dot = make('span', { className: 'dot' });
     dot.style.background = token.color;
+    dot.dataset.side = token.side;
 
     const find = make('button', { className: 'mob', title: 'Show on the map', onclick: () => showToken(token.id) },
       dot,
@@ -91,7 +93,7 @@ const lines = (key: keyof Monster, label: string) =>
 const sheet = $<HTMLFormElement>('monster-form');
 sheet.innerHTML = `
   <div class="name-row" id="mob-token-name"><label>Name players see<input id="mob-name" maxlength="40"></label></div>
-  <div class="row">${words('name', 'Monster')}${words('kind', 'Kind')}</div>
+  <div class="row">${words('name', 'Creature')}${words('kind', 'Kind')}</div>
   <div class="hit-points">
     <div class="hp-fields three">
       ${number('hp', 'Hit points', 0, 9999)}${number('maxHp', 'Maximum', 1, 9999)}${number('tempHp', 'Temporary', 0, 999)}
@@ -105,6 +107,8 @@ sheet.innerHTML = `
   <div class="row three">
     ${number('ac', 'Armour Class', 0, 40)}${number('speed', 'Speed (ft)', 0, 200)}${words('cr', 'Challenge')}
   </div>
+  <label>Attitude to the party<select id="mob-side"><option value="">Hostile</option>
+    <option value="neutral">Neutral</option><option value="friendly">Friendly</option></select></label>
   <label>Status, such as poisoned<input data-field="status" maxlength="100"></label>
   <div class="abilities small">
     ${ABILITIES.map((key) => `<div><b>${key.toUpperCase()}</b><button type="button" class="ability-roll" data-check="${key}"><output data-mod="${key}"></output></button>
@@ -115,17 +119,19 @@ sheet.innerHTML = `
   ${lines('traits', 'Traits')}
   ${lines('notes', 'Your notes')}
   <div class="sheet-end">
-    <button type="button" id="mob-save">Save to my monsters</button>
+    <button type="button" id="mob-save">Save to my creatures</button>
     <button type="button" id="mob-delete">Delete</button>
   </div>`;
 const nameBox = $<HTMLInputElement>('mob-name');
 const amountBox = $<HTMLInputElement>('mob-amount');
+const sideBox = $<HTMLSelectElement>('mob-side');
 
 function drawSheet() {
   const monster = game.monsters[current];
   const token = tokenOf(current);
   $('mob-token-name').hidden = !token; // saved monsters aren't on the map
   if (token && document.activeElement !== nameBox) nameBox.value = token.name;
+  sideBox.value = token?.side ?? monster.side;
   for (const input of sheet.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-field]')) {
     if (input !== document.activeElement) input.value = String(monster[input.dataset.field as keyof Monster]);
   }
@@ -161,6 +167,13 @@ nameBox.oninput = () => {
   const token = tokenOf(current);
   if (token) change({ type: 'update', collection: 'tokens', id: token.id, fields: { name: nameBox.value } });
 };
+// On the map, the token knows. In the list, the creature itself.
+sideBox.onchange = () => {
+  const token = tokenOf(current);
+  const fields = { side: sideBox.value as Side };
+  if (token) change({ type: 'update', collection: 'tokens', id: token.id, fields });
+  else change({ type: 'update', collection: 'monsters', id: current, fields });
+};
 const hurtCurrent = (amount: number) => {
   const token = tokenOf(current);
   if (token) hurtTokens([token.id], amount);
@@ -184,7 +197,7 @@ export function saveToList(monsterId: string) {
     type: 'add', collection: 'monsters',
     fields: {
       ...monster, hp: monster.maxHp, tempHp: 0, status: '',
-      size: token?.size ?? monster.size, color: token?.color ?? monster.color,
+      side: token?.side ?? monster.side, size: token?.size ?? monster.size, color: token?.color ?? monster.color,
     },
   });
   openLibrary();
@@ -198,6 +211,7 @@ const search = $<HTMLInputElement>('library-search');
 const challenge = $<HTMLSelectElement>('library-cr');
 const count = $<HTMLInputElement>('library-count');
 const startHidden = $<HTMLInputElement>('library-hidden');
+const sideSelect = $<HTMLSelectElement>('library-side');
 
 export async function openLibrary(at: { x: number; y: number } | null = null) {
   spot = at;
@@ -207,6 +221,7 @@ export async function openLibrary(at: { x: number; y: number } | null = null) {
       const answer = await fetch('monsters.json');
       if (!answer.ok) throw new Error();
       library = await answer.json() as LibraryMonster[];
+      refill($('people-library'), people(library).map((person) => libraryRow(person, `people ${person.name}`)));
     } catch {
       $('library-note').textContent = 'The list of monsters could not be loaded. Refresh the page to try again.';
       return;
@@ -254,7 +269,7 @@ function deploy(monster: LibraryMonster) {
   const how = Math.max(1, Math.min(20, Math.round(Number(count.value)) || 1));
   // Only the numbers: the server makes a new id.
   change({
-    type: 'deploy', fields: { ...monster, notes: monster.notes ?? '' },
+    type: 'deploy', fields: { ...monster, notes: monster.notes ?? '', ...(sideSelect.value !== 'usual' && { side: sideSelect.value as Side }) },
     ...(spot ?? viewCentre()), count: how, on: startHidden.checked,
   });
   $('library-done').textContent = `Added ${how === 1 ? '' : `${how} × `}${monster.name}${startHidden.checked ? ', hidden from players' : ''}.`;
@@ -265,7 +280,7 @@ challenge.onchange = drawLibrary;
 $('add-token').onclick = () => openLibrary();
 $('new-own').onclick = () => {
   openNext = true;
-  change({ type: 'add', collection: 'monsters', fields: { name: 'New monster' } });
+  change({ type: 'add', collection: 'monsters', fields: { name: 'New creature' } });
 };
 let openNext = false; // open the sheet of the monster we just asked for
 

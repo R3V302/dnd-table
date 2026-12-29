@@ -180,6 +180,7 @@ func (t *Table) add(m Message, from *Player) {
 		}
 		token.tidy(t.scene.Map)
 		if !from.dm {
+			token.Side = ""
 			t.arrive(&token)
 		}
 		if token.CharacterID != "" {
@@ -272,6 +273,9 @@ func (t *Table) update(m Message, from *Player) {
 			*token = next
 			if stops {
 				t.endSpellsOf(token)
+			}
+			if monster := t.room.Monsters[token.MonsterID]; monster != nil {
+				t.countSlain(monster) // it may have changed sides
 			}
 		}
 		t.look()

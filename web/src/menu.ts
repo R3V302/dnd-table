@@ -7,7 +7,7 @@ import { inFight } from './movement';
 import { openCharacter } from './sheet';
 import { openConditions } from './conditions';
 import { addThing, areaAt, areaText, editThing, thingAt, updateThing } from './things';
-import type { Thing } from './types';
+import type { Side, Thing } from './types';
 import { openLibrary, openMonster, saveToList } from './monsters';
 
 const menu = $('menu');
@@ -58,6 +58,13 @@ export function openTokenMenu(event: MouseEvent, ids: string[]) {
   if (game.dm) {
     const monsters = tokens.filter((token) => game.monsters[token.monsterId]).map((token) => token.id);
     if (monsters.length) items.push(item('Duplicate', () => change({ type: 'duplicate', ids: monsters })));
+    const sides: [Side, string][] = [['', 'Make hostile'], ['neutral', 'Make neutral'], ['friendly', 'Make friendly']];
+    for (const [side, text] of sides) {
+      const others = tokens.filter((token) => monsters.includes(token.id) && token.side !== side);
+      if (others.length) items.push(item(text, () => {
+        for (const { id } of others) change({ type: 'update', collection: 'tokens', id, fields: { side } });
+      }));
+    }
     const setHidden = (hidden: boolean) => () => {
       for (const { id } of tokens) change({ type: 'update', collection: 'tokens', id, fields: { hidden } });
     };
@@ -72,7 +79,7 @@ export function openTokenMenu(event: MouseEvent, ids: string[]) {
       if (watching.length) items.push(item('Add to the fight', send('joinCombat', watching)));
       if (fighting.length) items.push(item('Take out of the fight', send('leaveCombat', fighting)));
     }
-    if (one && monsters.length) items.push(item('Save to my monsters', () => saveToList(one.monsterId)));
+    if (one && monsters.length) items.push(item('Save to my creatures', () => saveToList(one.monsterId)));
   }
 
   const title = one ? character?.name || one.name : `${tokens.length} tokens`;
@@ -90,7 +97,7 @@ export function openMapMenu(event: MouseEvent, square: { x: number; y: number })
   const thing = thingAt(square) ?? areaAt(square);
   if (thing) return openThingMenu(event, thing);
   open(event, 'This spot', [
-    item('Add monsters here', () => openLibrary(square)),
+    item('Add creatures here', () => openLibrary(square)),
     item('Add a door', () => addThing('door', square)),
     item('Add stairs or a portal', () => addThing('stairs', square)),
     item('Add a light', () => addThing('light', square)),
