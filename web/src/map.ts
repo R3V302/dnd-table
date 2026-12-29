@@ -151,11 +151,14 @@ function line(pen: CanvasRenderingContext2D, x1: number, y1: number, x2: number,
 
 // ---------- Drawing tokens ----------
 
+// "Goblin 2" becomes G2, and "Mira Thorn" becomes MT. Signs are skipped, unless
+// there is nothing else. Going by whole characters keeps emoji in one piece.
 function initials(name: string) {
-  const words = name.trim().split(/\s+/);
+  const words = name.match(/[\p{L}\p{N}]+/gu);
+  if (!words) return [...name.trim()][0] ?? '?';
   const last = words[words.length - 1];
-  // "Goblin 2" becomes G2, "Mira Thorn" becomes MT
-  return ((words[0]?.[0] ?? '?') + (words.length > 1 ? last.slice(0, 2).replace(/\D.*/, last[0]) : '')).toUpperCase();
+  const second = words.length === 1 ? '' : /^\d/.test(last) ? last.slice(0, 2) : [...last][0];
+  return ([...words[0]][0] + second).toUpperCase();
 }
 
 function drawTokens() {

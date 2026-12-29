@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -29,14 +30,36 @@ var packed embed.FS
 
 // version changes whenever the page does. Browsers that still have the old page
 // open notice it when they reconnect, and reload.
-var version = func() string {
+var version string
+
+func versionOf(web fs.FS) string {
 	hash := sha256.New()
 	for _, name := range []string{"index.html", "style.css", "app.js"} {
-		data, _ := packed.ReadFile("web/" + name)
+		data, _ := fs.ReadFile(web, name)
 		hash.Write(data)
 	}
 	return fmt.Sprintf("%x", hash.Sum(nil)[:8])
-}()
+}
+
+// sendPage sends index.html with the version in the addresses of the script and
+// the style sheet. A new version has new addresses, so nobody can end up with
+// the new page and an old script from a cache.
+func sendPage(web fs.FS) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		page, err := fs.ReadFile(web, "index.html")
+		if err != nil {
+			http.Error(w, "The page is missing.", http.StatusInternalServerError)
+			return
+		}
+		current := versionOf(web) // worked out again each time, for -dev
+		for _, name := range []string{"app.js", "style.css"} {
+			page = bytes.Replace(page, []byte(`"`+name+`"`), []byte(`"`+name+"?v="+current+`"`), 1)
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(page)
+	}
+}
 
 const maxImage = 15 << 20 // 15 MB
 
@@ -62,12 +85,14 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	version = versionOf(web)
 	files := http.FileServerFS(web)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", table.serveSocket)
 	mux.HandleFunc("GET /map-image/{id}", table.sendImage)
 	mux.HandleFunc("POST /map-image", table.receiveImage)
+	mux.HandleFunc("GET /{$}", sendPage(web))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		files.ServeHTTP(w, r)
