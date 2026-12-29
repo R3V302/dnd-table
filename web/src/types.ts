@@ -38,11 +38,47 @@ export interface Character extends Record<Ability, number> {
   status: string;      // such as "poisoned" or "concentrating"
   slots: number[];     // spell slots of level 1 to 9
   slotsUsed: number[]; // how many of those are used
+  xp: number;
+  known: string[];     // names of spells in spells.json
+  items: Item[];
+  gold: number;
+  silver: number;
+  copper: number;
   attacks: string;
   spells: string;
   equipment: string;
   features: string;
   notes: string;
+}
+
+// Something a character carries, and also an entry in items.json.
+export interface Item {
+  id: string;
+  name: string;
+  kind: string;
+  count: number;
+  weight: number;
+  cost: string;
+  uses: boolean; // it's gone after you use it
+  heal: string;  // dice, for a healing potion
+  dice: string;  // damage when you throw it
+  damage: string;
+  note: string;
+}
+
+// What a player changed by hand. Only the DM gets these.
+export interface Change {
+  id: string;
+  time: number;
+  who: string;
+  character: string;
+  text: string;
+  flag: boolean; // worth a look
+}
+
+export interface Progress {
+  startLevel: number;
+  slain: { id: string; name: string; xp: number }[]; // no experience given yet
 }
 
 // A monster's numbers. Only the DM's browser ever gets these.
@@ -89,11 +125,16 @@ export interface Thing {
   radius: number;  // feet of bright light
   cells: string[]; // area: what a spell left behind
   damage: string;  // area: such as "fire"
+  rounds: number;  // area: how long it still lasts, 0 for until it's removed
+  about: string;   // area: what it does, in words
+  mine: boolean;   // area: you can end it
   toMap: string;   // stairs
   toThing: string;
 }
 
-export type Shape = 'circle' | 'cube' | 'cone' | 'line' | 'around';
+export type Shape = 'circle' | 'cube' | 'cone' | 'line' | 'around'
+  | 'one'   // tokens that you choose
+  | 'self'; // nobody, the DM just hears about it
 
 // A spell or another area, on its way to the server.
 export interface Casting {
@@ -112,6 +153,9 @@ export interface Casting {
   dc: number;
   stays: boolean;
   concentration: boolean;
+  rounds: number;    // how long your own area stays
+  targets: string[]; // for the shape "one"
+  item: string;      // a scroll or a flask that it uses up
 }
 
 // A spell that waits for the DM's decision.
@@ -209,8 +253,17 @@ export type ClientMessage =
   | { type: 'startCombat' }
   | { type: 'endCombat' }
   | { type: 'aim'; casting: Casting; token: string }
-  | { type: 'cast'; casting: Casting; token: string; with: 'action' | 'bonus'; real: boolean; value: number }
+  | { type: 'cast'; casting: Casting; token: string; with: 'action' | 'bonus'; real: boolean; value: number; hit: number }
   | { type: 'settleCast'; id: string; on: boolean; amounts: Record<string, number> }
+  | { type: 'endArea' | 'longRest' | 'levelUp'; id: string }
+  | { type: 'learn'; id: string; name: string; on: boolean }
+  | { type: 'addItem'; id: string; name: string; count: number; fields: Partial<Item> }
+  | { type: 'changeItem'; id: string; item: string; count: number }
+  | { type: 'giveItem'; id: string; item: string; to: string; count: number }
+  | { type: 'useItem'; id: string; item: string; to: string; real: boolean; value: number }
+  | { type: 'giveXP'; ids: string[]; value: number }
+  | { type: 'dropSlain'; id: string }
+  | { type: 'setStartLevel'; value: number; on: boolean }
   | { type: 'addThing'; kind: Thing['kind']; x: number; y: number }
   | { type: 'updateThing'; id: string; fields: Partial<Thing> }
   | { type: 'removeThing'; id: string }
@@ -233,10 +286,13 @@ export type ServerMessage =
   | { type: 'welcome'; version: string; you: string; personId: string; dm: boolean; map: GameMap;
       tokens: Record<string, Token>; characters: Record<string, Character>;
       monsters: Record<string, Monster>; combat: Combat | null; log: LogEntry[];
-      maps: MapName[]; live: string; code: string; undo: string; casts: Cast[] }
+      maps: MapName[]; live: string; code: string; undo: string; casts: Cast[];
+      progress: Progress; watch: Change[] }
   | { type: 'casts'; casts: Cast[] }
   | { type: 'aimed'; x: number; y: number; cells: string[]; hits: string[]; reaches: boolean }
   | { type: 'note'; text: string }
+  | { type: 'progress'; progress: Progress }
+  | { type: 'watch'; change: Change }
   | { type: 'undo'; label: string }
   | { type: 'code'; code: string }
   | { type: 'maps'; maps: MapName[]; live: string }

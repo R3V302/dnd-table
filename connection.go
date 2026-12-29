@@ -250,6 +250,7 @@ func (t *Table) welcome(p *Player) {
 		"combat": t.combatFor(p), "log": t.logFor(p),
 		"maps": t.mapsFor(p)["maps"], "live": t.room.Live,
 		"code": t.codeFor(p), "undo": t.undoFor(p), "casts": t.castsFor(p),
+		"progress": t.progressFor(p), "watch": t.watchFor(p),
 	})
 }
 

@@ -264,9 +264,9 @@ dialog#condition-dialog { width: min(480px, calc(100vw - 32px)); }
 #side-tabs button:hover { background: var(--wash); color: var(--deep); }
 #side-tabs { margin-bottom: 14px; }
 [data-side="characters"] [data-side-tab="characters"], [data-side="party"] [data-side-tab="party"],
-[data-side="dice"] [data-side-tab="dice"], [data-side="monsters"] [data-side-tab="monsters"] { background: var(--deep); color: var(--paper); }
+[data-side="dice"] [data-side-tab="dice"], [data-side="watch"] [data-side-tab="watch"], [data-side="monsters"] [data-side-tab="monsters"] { background: var(--deep); color: var(--paper); }
 body:not([data-side="characters"]) #side-characters, body:not([data-side="party"]) #side-party,
-body:not([data-side="dice"]) #side-dice, body:not([data-side="monsters"]) #side-monsters { display: none; }
+body:not([data-side="dice"]) #side-dice, body:not([data-side="watch"]) #side-watch, body:not([data-side="monsters"]) #side-monsters { display: none; }
 #side-monsters > div, #monster-form { display: grid; gap: 14px; }
 #side-monsters > div > button { justify-self: start; }
 #side-monsters h2 { font-size: 22px; line-height: 1.2; margin-top: 8px; }
@@ -280,7 +280,7 @@ body:not([data-side="dice"]) #side-dice, body:not([data-side="monsters"]) #side-
 .mobs li { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-top: 1px solid var(--line); }
 .mobs li:last-child { border-bottom: 1px solid var(--line); }
 .mobs li.current { background: #ffe9bf; }
-.mobs li > button { flex: none; }
+.mobs li > button:not(.mob) { flex: none; }
 .mobs li > .mob-name { flex: 1; }
 .mob { display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-color: transparent; background: none; text-align: left; }
 li .mob { flex: 1; min-width: 0; }
@@ -350,11 +350,52 @@ textarea { field-sizing: content; min-height: 88px; max-height: 60vh; }
 #toasts b { font-size: 30px; line-height: 1; }
 #toasts .natural-20 { color: #8ce0ae; }
 #toasts .natural-1 { color: #ffab9f; }
-#real-dialog, #thing-dialog, #spell-dialog, #condition-dialog { width: min(360px, calc(100vw - 32px)); padding: 22px; border: 4px solid var(--deep); background: var(--paper); color: var(--deep); }
+#real-dialog, #thing-dialog, #spell-dialog, #condition-dialog, #learn-dialog, #add-item-dialog, #item-dialog { width: min(360px, calc(100vw - 32px)); padding: 22px; border: 4px solid var(--deep); background: var(--paper); color: var(--deep); }
 dialog::backdrop { background: rgb(13 34 51 / .55); }
 #real-dialog form, #thing-stairs, #thing-dialog form { display: grid; gap: 14px; }
 #real-title { font-weight: 700; font-size: 20px; }
 #real-value { font-size: 27px; }
+
+/* Levels, spells and things you carry */
+#experience { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; }
+#experience > label { grid-column: 1 / -1; }
+progress { width: 100%; height: 11px; appearance: none; border: 1px solid var(--deep); background: #fff; }
+progress::-webkit-progress-bar { background: #fff; }
+progress::-webkit-progress-value { background: #e39a17; }
+progress::-moz-progress-bar { background: #e39a17; }
+#xp-bar { grid-column: 1 / -1; order: 2; }
+input:read-only:not([type="checkbox"], [type="color"], [type="file"]) { background: transparent; border-color: transparent; }
+#known, #items { display: grid; gap: 10px; justify-items: start; }
+:is(#known, #items) .mobs { width: 100%; }
+#sheet-fields:disabled :is(#known, #items) button:not(.mob) { display: none; }
+#sheet-fields:disabled :is(#experience button, #rules-hp) { display: none; }
+#learn-dialog[open], #add-item-dialog[open], #item-dialog[open] { display: grid; gap: 14px; }
+dialog:is(#learn-dialog, #add-item-dialog, #item-dialog) { width: min(560px, calc(100vw - 32px)); max-height: 92dvh; overflow-y: auto; }
+#learn-list, #item-list { max-height: 48dvh; overflow-y: auto; }
+#learn-list li { flex-wrap: wrap; }
+#learn-list p { flex-basis: 100%; white-space: pre-line; font-size: 16px; padding: 0 6px 8px; }
+#learn-dialog h2, #add-item-dialog h2, #item-dialog h2 { font-size: 22px; line-height: 1.2; }
+#item-note { white-space: pre-line; max-height: 34dvh; overflow-y: auto; }
+#item-uses { display: flex; flex-wrap: wrap; gap: 8px; }
+#item-uses:empty, #item-note:empty, #item-facts:empty, #item-added:empty, #spell-facts:empty { display: none; }
+#item-give { align-items: end; }
+#item-remove { color: var(--blood); border-color: var(--blood); }
+#spell-form.simple .custom { display: none; }
+#spell-facts { font-weight: 700; }
+#spell-list .mob:disabled { opacity: .5; }
+#progress { display: grid; gap: 12px; margin-top: 26px; }
+#progress h2, #side-watch h2 { font-size: 22px; line-height: 1.2; }
+#progress > button, #xp-form button { justify-self: start; }
+#xp-form { display: grid; gap: 12px; }
+#xp-party { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; border: 0; }
+#xp-party legend { padding: 0; font-size: 15px; }
+#xp-bar-dm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 14px; background: #ffe9bf; border-bottom: 1.5px solid var(--deep); }
+#xp-bar-dm p { flex: 1; min-width: 200px; font-weight: 700; }
+#side-watch { display: grid; gap: 14px; }
+#watch-list { margin: 0; padding: 0; list-style: none; }
+#watch-list li { padding: 8px 0 8px 10px; border-top: 1px solid var(--line); border-left: 4px solid transparent; line-height: 1.25; }
+#watch-list li.flag { border-left-color: var(--blood); }
+#watch-list small { display: block; font-size: 14px; color: #3d617b; }
 
 /* Right-click menu */
 #menu { position: fixed; z-index: 50; width: 250px; display: grid; padding: 6px; background: var(--paper); border: 2px solid var(--deep); }

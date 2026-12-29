@@ -60,6 +60,10 @@ type Message struct {
 	Token string `json:"token"` // useThing
 	With  string `json:"with"`  // what it costs: "", "action" or "bonus"
 
+	Item string `json:"item"` // the id of something a character carries
+	To   string `json:"to"`   // giveItem: a character. useItem: a token
+	Hit  int    `json:"hit"`  // cast: what a real d20 shows, for an attack
+
 	IDs   []string `json:"ids"`   // hurt, duplicate
 	Count int      `json:"count"` // deploy
 	X     int      `json:"x"`
@@ -95,6 +99,12 @@ func (t *Table) handle(m Message, from *Player) {
 		t.useThing(m, from)
 	case "hurt":
 		t.hurt(m, from)
+	case "endArea":
+		t.endArea(m, from)
+	case "learn", "levelUp", "longRest":
+		t.sheetMessage(m, from)
+	case "addItem", "changeItem", "giveItem", "useItem":
+		t.itemMessage(m, from)
 	}
 
 	// The map and the monsters belong to the DM.
@@ -104,6 +114,8 @@ func (t *Table) handle(m Message, from *Player) {
 	switch m.Type {
 	case "undo":
 		t.undoLast()
+	case "giveXP", "dropSlain", "setStartLevel":
+		t.progressMessage(m, from)
 	case "newCode":
 		t.newPlayerCode()
 	case "addMap", "renameMap", "viewMap", "showMap", "deleteMap":
@@ -184,6 +196,12 @@ func (t *Table) add(m Message, from *Player) {
 		}
 		character.ID = id
 		character.OwnerID = from.personID // empty for the DM
+		if !from.dm {
+			// These come from playing, not from the browser.
+			fresh := newCharacter()
+			character.keepEarned(&fresh)
+		}
+		character.Level = clamp(t.room.StartLevel, 1, 20)
 		character.tidy()
 		t.room.Characters[id] = &character
 	case "monsters": // a new one for the DM's own list
@@ -232,7 +250,12 @@ func (t *Table) update(m Message, from *Player) {
 				next.keepSecretFields(*token)
 			}
 			next.tidy(t.scene.Map)
+			t.checkConditions(&next, token, from)
 			moved := next.X != token.X || next.Y != token.Y
+			if moved && t.isDown(from, t.room.Characters[token.CharacterID], "move") {
+				t.refuse(m, token, from)
+				return
+			}
 			if moved {
 				t.undoMove(token, from)
 			}
@@ -241,7 +264,11 @@ func (t *Table) update(m Message, from *Player) {
 				t.refuse(m, token, from)
 				return
 			}
+			stops := slices.Contains(token.Conditions, "concentrating") && !slices.Contains(next.Conditions, "concentrating")
 			*token = next
+			if stops {
+				t.endSpellsOf(token)
+			}
 		}
 		t.look()
 		t.tell(m.Collection, m.ID, pick(token, m.Fields), from.id)
@@ -267,8 +294,18 @@ func (t *Table) update(m Message, from *Player) {
 			if _, exists := t.room.People[next.OwnerID]; !from.dm || (next.OwnerID != "" && !exists) {
 				next.OwnerID = oldOwner
 			}
+			if !from.dm {
+				next.keepEarned(character)
+				if character.HP == 0 && next.HP > 0 {
+					t.isDown(from, character, "type in new hit points")
+					next.HP = 0
+				}
+			}
 			next.tidy()
+			t.watchSheet(character, &next, from)
+			before := *character
 			*character = next
+			t.levelAndClass(character, &before)
 		}
 		t.tell(m.Collection, m.ID, pick(character, m.Fields), from.id)
 
@@ -347,6 +384,7 @@ func (t *Table) remove(m Message, from *Player) {
 }
 
 func (t *Table) removeToken(id string) {
+	t.endSpellsOf(t.scene.Tokens[id])
 	t.leaveCombat(id)
 	if monsterID := t.scene.Tokens[id].MonsterID; monsterID != "" {
 		delete(t.room.Monsters, monsterID)

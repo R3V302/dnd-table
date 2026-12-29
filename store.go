@@ -62,7 +62,12 @@ func openTable(dataDir string) (*Table, error) {
 	}
 	for _, character := range t.room.Characters {
 		character.tidy()
+		// From before the sheet knew the classes: fill in the spell slots.
+		if class := classOf(character.ClassName); class != nil && slices.Max(character.Slots) == 0 {
+			character.Slots = slices.Clone(class.Slots[character.Level-1])
+		}
 	}
+	t.room.StartLevel = clamp(t.room.StartLevel, 1, 20)
 	for _, monster := range t.room.Monsters {
 		monster.tidy()
 	}

@@ -37,6 +37,8 @@ type Monster struct {
 	Wis int `json:"wis"`
 	Cha int `json:"cha"`
 
+	Rewarded bool `json:"rewarded"` // the party already got experience for it
+
 	Status  string `json:"status"` // such as "poisoned"
 	Traits  string `json:"traits"`
 	Actions string `json:"actions"`
@@ -89,7 +91,7 @@ func (m *Monster) health() string {
 
 // place puts a monster on the map, on the free spot nearest to the token.
 func (t *Table) place(monster Monster, token Token) string {
-	monster.ID, monster.Saved = newID(), false
+	monster.ID, monster.Saved, monster.Rewarded = newID(), false, false
 	monster.tidy()
 	token.ID, token.CharacterID, token.MonsterID = newID(), "", monster.ID
 	token.Health = monster.health()
@@ -185,58 +187,114 @@ func (t *Table) nextName(name string, alwaysNumber bool) string {
 	return fmt.Sprintf("%s %d", name, highest+1)
 }
 
-// hurt takes hit points from several characters or monsters at once. A
-// negative amount heals. It happens here and not in the browser, so nothing
-// gets lost when two people do it at the same time.
+// hurt takes hit points from several characters or monsters at once, because
+// somebody clicked Damage or Heal. A negative amount heals.
 func (t *Table) hurt(m Message, from *Player) {
 	amount := clamp(m.Value, -9999, 9999)
 	for _, id := range m.IDs {
-		var hp, maxHP, tempHP *int
-		switch m.Collection {
-		case "characters":
+		if m.Collection == "characters" {
 			c := t.room.Characters[id]
 			if c == nil || !t.canEditCharacter(from, c) {
 				continue
 			}
-			hp, maxHP, tempHP = &c.HP, &c.MaxHP, &c.TempHP
-		case "monsters":
-			monster := t.room.Monsters[id]
-			if monster == nil || !from.dm {
+			if amount < 0 && t.isDown(from, c, "heal") {
 				continue
 			}
-			hp, maxHP, tempHP = &monster.HP, &monster.MaxHP, &monster.TempHP
-		default:
+			t.watchHurt(c, amount, from)
+		} else if !from.dm {
+			continue
+		}
+		t.changeHP(m.Collection, id, amount, from)
+	}
+}
+
+// changeHP does the sums. It happens here and not in the browser, so nothing
+// gets lost when two people do it at the same time. It doesn't check who may
+// do this, because friends can heal each other with spells and potions.
+func (t *Table) changeHP(collection, id string, amount int, from *Player) {
+	var hp, maxHP, tempHP *int
+	switch collection {
+	case "characters":
+		c := t.room.Characters[id]
+		if c == nil {
 			return
 		}
+		hp, maxHP, tempHP = &c.HP, &c.MaxHP, &c.TempHP
+	case "monsters":
+		monster := t.room.Monsters[id]
+		if monster == nil {
+			return
+		}
+		hp, maxHP, tempHP = &monster.HP, &monster.MaxHP, &monster.TempHP
+	default:
+		return
+	}
 
-		oldHP, oldTemp := *hp, *tempHP
-		if amount >= 0 {
-			soaked := min(*tempHP, amount) // temporary hit points go first
-			*tempHP -= soaked
-			*hp = max(0, *hp-(amount-soaked))
-		} else {
-			*hp = max(*hp, min(*maxHP, *hp-amount))
+	oldHP, oldTemp := *hp, *tempHP
+	if amount >= 0 {
+		soaked := min(*tempHP, amount) // temporary hit points go first
+		*tempHP -= soaked
+		*hp = max(0, *hp-(amount-soaked))
+	} else {
+		*hp = max(*hp, min(*maxHP, *hp-amount))
+	}
+	t.changed = true
+	t.tell(collection, id, object{"hp": *hp, "tempHp": *tempHP}, "")
+	t.updateHealth(id)
+	t.upOrDown(collection, id, oldHP, *hp)
+	// Give back the difference, because more may have happened since.
+	backHP, backTemp := oldHP-*hp, oldTemp-*tempHP
+	t.canUndo(from, "damage or healing", func() {
+		if collection == "monsters" && t.room.Monsters[id] == nil || collection == "characters" && t.room.Characters[id] == nil {
+			return
 		}
-		t.changed = true
-		t.tell(m.Collection, id, object{"hp": *hp, "tempHp": *tempHP}, "")
+		now := *hp
+		*hp, *tempHP = max(0, *hp+backHP), max(0, *tempHP+backTemp)
+		t.tell(collection, id, object{"hp": *hp, "tempHp": *tempHP}, "")
 		t.updateHealth(id)
-		// Give back the difference, because more may have happened since.
-		backHP, backTemp := oldHP-*hp, oldTemp-*tempHP
-		collection := m.Collection
-		t.canUndo(from, "damage or healing", func() {
-			if collection == "monsters" && t.room.Monsters[id] == nil || collection == "characters" && t.room.Characters[id] == nil {
-				return
-			}
-			*hp, *tempHP = max(0, *hp+backHP), max(0, *tempHP+backTemp)
-			t.tell(collection, id, object{"hp": *hp, "tempHp": *tempHP}, "")
-			t.updateHealth(id)
-		})
-		if amount != 0 {
-			t.logHurt(m.Collection, id, amount, from)
-			if amount > 0 {
-				t.remindConcentration(m.Collection, id, amount, from)
-			}
+		t.upOrDown(collection, id, now, *hp)
+	})
+	if amount != 0 {
+		t.logHurt(collection, id, amount, from)
+		if amount > 0 && *hp > 0 {
+			t.remindConcentration(collection, id, amount, from)
 		}
+	}
+}
+
+// changeTokenHP is changeHP for whoever this token stands for.
+func (t *Table) changeTokenHP(token *Token, amount int, from *Player) {
+	if token.CharacterID != "" {
+		t.changeHP("characters", token.CharacterID, amount, from)
+	} else {
+		t.changeHP("monsters", token.MonsterID, amount, from)
+	}
+}
+
+// upOrDown keeps the marks on a token right when it falls to 0 hit points or
+// gets up again. Whoever is unconscious can't concentrate on a spell.
+func (t *Table) upOrDown(collection, id string, before, now int) {
+	if (before == 0) == (now == 0) {
+		return
+	}
+	for _, scene := range t.room.Scenes {
+		t.in(scene, func() {
+			for _, token := range t.scene.Tokens {
+				if collection == "characters" && token.CharacterID != id || collection == "monsters" && token.MonsterID != id {
+					continue
+				}
+				next := slices.DeleteFunc(slices.Clone(token.Conditions), func(c string) bool { return c == "unconscious" })
+				if now == 0 {
+					next = slices.DeleteFunc(next, func(c string) bool { return c == "concentrating" })
+					if collection == "characters" {
+						next = append(next, "unconscious")
+					}
+					t.endSpellsOf(token)
+				}
+				token.Conditions = onlyFrom(conditions, next)
+				t.tell("tokens", token.ID, object{"conditions": token.Conditions}, "")
+			}
+		})
 	}
 }
 
@@ -246,6 +304,7 @@ func (t *Table) updateHealth(monsterID string) {
 	if monster == nil {
 		return
 	}
+	t.countSlain(monster)
 	for id, token := range t.scene.Tokens {
 		if token.MonsterID == monsterID && token.Health != monster.health() {
 			token.Health = monster.health()

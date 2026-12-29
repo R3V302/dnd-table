@@ -6,7 +6,7 @@ import { amountIn, describe, hurtTokens } from './health';
 import { inFight } from './movement';
 import { openCharacter } from './sheet';
 import { openConditions } from './conditions';
-import { addThing, areaAt, editThing, thingAt, updateThing } from './things';
+import { addThing, areaAt, areaText, editThing, thingAt, updateThing } from './things';
 import type { Thing } from './types';
 import { openLibrary, openMonster, saveToList } from './monsters';
 
@@ -101,7 +101,9 @@ export function openMapMenu(event: MouseEvent, square: { x: number; y: number })
 function openThingMenu(event: MouseEvent, thing: Thing) {
   const items: Node[] = [];
   if (thing.kind === 'area') {
-    return open(event, thing.name, [item('Remove', () => change({ type: 'removeThing', id: thing.id }), 'danger')]);
+    return open(event, areaText(thing), [thing.mine
+      ? item('End it', () => change({ type: 'endArea', id: thing.id }), 'danger')
+      : item('Remove', () => change({ type: 'removeThing', id: thing.id }), 'danger')]);
   }
   const toggle = (text: string, fields: Partial<Thing>) => items.push(item(text, () => updateThing(thing, fields)));
   if (thing.kind === 'door') {

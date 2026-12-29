@@ -9,6 +9,9 @@ import { amountIn } from './health';
 import { ORDINALS } from './party';
 import { make, refillWhenNew } from './dom';
 import { drawAttacks } from './attacks';
+import { classes, classOf, whenRulesLoad, XP } from './rules';
+import { drawKnown } from './learn';
+import { drawItems } from './items';
 
 const sheet = $('sheet');
 let current = ''; // id of the open character, or empty
@@ -26,7 +29,7 @@ const SKILLS: Record<string, Ability> = {
   Stealth: 'dex', Survival: 'wis',
 };
 const LONG_TEXT = {
-  attacks: 'Attacks', spells: 'Spells', equipment: 'Equipment',
+  attacks: 'Attacks', spells: 'Notes about your spells', equipment: 'Other things you carry',
   features: 'Features and traits', notes: 'Notes',
 };
 const TOKEN_COLORS = ['#1f7a5c', '#7a4a9e', '#b8860b', '#1d5fa8', '#a8446b', '#4d5b66'];
@@ -56,8 +59,15 @@ const ORDINALS_HTML = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '
 sheet.innerHTML = `<fieldset id="sheet-fields">
   <label class="dm-only">Played by<select id="owner"></select></label>
   <div class="name-row">${textField('name', 'Name')}</div>
-  <div class="row">${textField('className', 'Class')}${textField('species', 'Species')}</div>
+  <div class="row"><label>Class<input data-field="className" maxlength="60" list="class-names"></label>${textField('species', 'Species')}</div>
   <div class="row">${textField('background', 'Background')}${numberField('level', 'Level', 1, 20)}</div>
+  <datalist id="class-names"></datalist>
+  <div id="experience">
+    <p id="xp-text"></p>
+    <progress id="xp-bar" max="1" aria-label="Experience to the next level"></progress>
+    <button type="button" id="level-up" class="primary">Level up</button>
+    <label class="dm-only">Experience<input type="number" inputmode="numeric" data-field="xp" min="0" max="999999"></label>
+  </div>
 
   <div class="hit-points">
     <div class="hp-fields three">
@@ -71,6 +81,7 @@ sheet.innerHTML = `<fieldset id="sheet-fields">
       <button type="button" id="heal">Heal</button>
     </div>
     <button type="button" id="long-rest">Long rest</button>
+    <button type="button" id="rules-hp"></button>
   </div>
 
   <div class="row four">
@@ -119,6 +130,15 @@ sheet.innerHTML = `<fieldset id="sheet-fields">
       ${ORDINALS_HTML}
     </div>
   </details>
+
+  <h2>Spells</h2>
+  <div id="known"></div>
+
+  <h2>Inventory</h2>
+  <div id="items"></div>
+  <div class="row three">
+    ${numberField('gold', 'Gold', 0, 999999)}${numberField('silver', 'Silver', 0, 999999)}${numberField('copper', 'Copper', 0, 999999)}
+  </div>
 
   ${Object.entries(LONG_TEXT).map(([key, label]) =>
     `<label class="long">${label}<textarea data-field="${key}" rows="4"
@@ -179,6 +199,9 @@ function draw() {
     else if (input !== document.activeElement) input.value = String(value);
   }
   drawSlots(c);
+  drawLevel(c);
+  drawKnown($('known'), c);
+  drawItems($('items'), c);
   drawAttacks($('attack-rolls'), c.attacks, c.name);
   for (const key of ABILITY_KEYS) {
     find(`[data-mod="${key}"]`).textContent = signed(modifier(c[key]));
@@ -201,6 +224,30 @@ function draw() {
   const onMap = Object.values(game.tokens).some((t) => t.characterId === c.id);
   putOnMap.disabled = onMap;
   putOnMap.textContent = onMap ? 'Already on the map' : 'Put on the map';
+}
+
+// The level comes from the DM and from experience, so players can't type it.
+function drawLevel(c: Character) {
+  find<HTMLInputElement>('[data-field="level"]').readOnly = !game.dm;
+  const next = XP[c.level];
+  const from = XP[c.level - 1];
+  $('xp-text').textContent = next === undefined ? `${c.xp} XP, the highest level` : `${c.xp} of ${next} XP for level ${c.level + 1}`;
+  $<HTMLProgressElement>('xp-bar').value = next === undefined ? 1 : Math.min(1, (c.xp - from) / (next - from));
+  $('level-up').hidden = next === undefined || c.xp < next;
+
+  // The slots follow from the class. Only homemade classes need them typed in.
+  const known = classOf(c.className);
+  $('slot-setup').hidden = !game.dm && !!known;
+  const average = rulesHp(c);
+  $('rules-hp').hidden = average === null || average === c.maxHp;
+  $('rules-hp').textContent = `Set the maximum to ${average}, the average for a level ${c.level} ${known?.name}`;
+}
+
+function rulesHp(c: Character): number | null {
+  const known = classOf(c.className);
+  if (!known) return null;
+  const con = modifier(c.con);
+  return Math.max(1, known.hitDie + con) + (c.level - 1) * Math.max(1, known.hitDie / 2 + 1 + con);
 }
 
 // One circle per slot. Clicking a full one uses it, clicking an empty one gets
@@ -256,6 +303,7 @@ sheet.addEventListener('submit', (event) => event.preventDefault());
 sheet.addEventListener('input', (event) => {
   const input = event.target as HTMLInputElement;
   const { field, slot } = input.dataset;
+  if (input.readOnly) return;
   if (slot && input.value !== '' && input.checkValidity()) {
     const { slots, slotsUsed } = game.characters[current];
     const level = Number(slot);
@@ -294,11 +342,19 @@ const hurt = (amount: number) =>
 $('damage').onclick = () => hurt(amountIn(amountInput));
 $('heal').onclick = () => hurt(-amountIn(amountInput));
 $('long-rest').onclick = () => {
-  const { maxHp, slotsUsed } = game.characters[current];
-  if (confirm('Take a long rest? This restores all hit points and spell slots.')) {
-    save({ hp: maxHp, tempHp: 0, slotsUsed: slotsUsed.map(() => 0) });
-  }
+  if (confirm('Take a long rest? This restores all hit points and spell slots.')) change({ type: 'longRest', id: current });
 };
+$('level-up').onclick = () => change({ type: 'levelUp', id: current });
+$('rules-hp').onclick = () => {
+  const c = game.characters[current];
+  const maxHp = rulesHp(c);
+  // Somebody who wasn't hurt stays that way.
+  if (maxHp !== null) save({ maxHp, ...(c.hp > 0 && { hp: c.hp >= c.maxHp ? maxHp : Math.min(c.hp, maxHp) }) });
+};
+whenRulesLoad(() => {
+  $('class-names').replaceChildren(...classes.map(({ name }) => new Option(name)));
+  draw();
+});
 
 $('new-character').onclick = () => change({ type: 'add', collection: 'characters', fields: {} });
 ownerSelect.onchange = () => save({ ownerId: ownerSelect.value });

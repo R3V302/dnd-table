@@ -65,6 +65,7 @@ func castTable(t *testing.T) (table *Table, dm, sam *Player, hero *Character) {
 	hero = table.room.Characters["hero"]
 	hero.Name = "Mira"
 	hero.Slots = []int{0, 0, 1, 0, 0, 0, 0, 0, 0}
+	hero.Known, hero.Int, hero.Level = []string{"Fireball"}, 30, 5
 	hero.tidy()
 	dm, sam = sit(table, ""), sit(table, "sam")
 	table.handle(Message{Type: "deploy", Fields: json.RawMessage(`{"name":"Imp","maxHp":100,"traits":"Saves: Dex +50\nResists: cold"}`), X: 5, Y: 1, Count: 1}, dm)
@@ -170,7 +171,8 @@ func TestAimingDoesNotGiveSecretsAway(t *testing.T) {
 }
 
 func TestConditions(t *testing.T) {
-	table, dm, sam, _ := castTable(t)
+	table, dm, sam, hero := castTable(t)
+	hero.HP, hero.MaxHP = 99, 99
 	table.handle(update("tokens", "sam-token", `{"conditions":["prone","concentrating","silly"]}`), sam)
 	token := table.scene.Tokens["sam-token"]
 	if len(token.Conditions) != 2 {
@@ -192,17 +194,17 @@ func TestTheSpellListWorks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var list []Casting
+	var list []Spell
 	if err := json.Unmarshal(data, &list); err != nil {
 		t.Fatal(err)
 	}
 	for _, spell := range list {
 		aim := spell.Aim
-		if aim.tidy(Map{Cols: 30, Rows: 19}); aim.Shape != spell.Shape || aim.Size != spell.Size {
+		if aim.tidy(Map{Cols: 30, Rows: 19}); aim.Shape != spell.Shape || aim.hasCells() && aim.Size != spell.Size {
 			t.Errorf("%s has a strange area: %+v", spell.Name, spell.Aim)
 		}
 		if spell.Dice != "" {
-			if _, err := parseDice(spell.Dice); err != nil {
+			if _, err := parseAmount(spell.Dice); err != nil {
 				t.Errorf("%s has strange dice: %s", spell.Name, spell.Dice)
 			}
 		}

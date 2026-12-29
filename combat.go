@@ -91,6 +91,7 @@ func (t *Table) nextTurn() {
 	c.TurnOf = c.Order[place].TokenID
 	next := c.Order[place]
 	next.UsedAction, next.UsedBonus, next.UsedFree = false, false, false
+	t.areasAtStart(place == 0)
 }
 
 func (t *Table) leaveCombat(tokenID string) {
@@ -131,6 +132,7 @@ func (t *Table) combatMessage(m Message, from *Player) {
 			// The browser says whose turn it wants to end, so that a double
 			// click, or two people clicking at once, can't skip somebody.
 			if theirTurn && m.ID == c.TurnOf {
+				t.areasAtEnd()
 				t.nextTurn()
 			}
 		case "dash":
@@ -147,6 +149,9 @@ func (t *Table) combatMessage(m Message, from *Player) {
 			}
 		case "spend": // tick off or give back an action by hand
 			if entry := t.turnEntry(m.ID); entry != nil && t.canEditToken(from, t.scene.Tokens[m.ID]) {
+				if *entry.used(m.With) && !m.On {
+					t.watchToken(t.scene.Tokens[m.ID], from, "takes back a used "+actionName(m.With), true)
+				}
 				*entry.used(m.With) = m.On
 			}
 		case "joinCombat":
@@ -335,6 +340,7 @@ func (t *Table) walk(token *Token, toX, toY int, from *Player, free bool) bool {
 		}
 		entry.Moved += feet
 	}
+	t.walkThrough(token, path)
 	// Look around at every step, so you notice the rooms you walk past.
 	if t.scene.Map.Vision {
 		for _, s := range path {
@@ -384,6 +390,7 @@ func (t *Table) moveGroup(m Message, from *Player) {
 				best, bestFeet, bestAway = square, feet, away
 			}
 		}
+		t.walkThrough(token, ground.route(token, best.x, best.y))
 		token.X, token.Y = best.x, best.y
 		entry.Moved += bestFeet
 	}

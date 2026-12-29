@@ -4,7 +4,7 @@
 //   on('tokens', fn)   run fn when tokens change ('characters', 'map', ...)
 //   change({...})      ask the server to change something
 
-import type { Cast, Character, ClientMessage, Combat, GameMap, LogEntry, MapName, Monster, Person, ServerMessage, Token } from './types';
+import type { Cast, Change, Character, ClientMessage, Combat, GameMap, LogEntry, MapName, Monster, Person, Progress, ServerMessage, Token } from './types';
 
 export const game = {
   you: '',        // this browser tab
@@ -21,6 +21,8 @@ export const game = {
   code: '',              // the player code, only for the DM
   undo: '',              // what the DM can undo, or empty
   casts: [] as Cast[],   // waiting for the DM
+  progress: { startLevel: 1, slain: [] } as Progress, // only for the DM
+  watch: [] as Change[], // only for the DM
   online: [] as string[],
   people: [] as Person[],
 };
@@ -33,7 +35,7 @@ export function canEditToken(token: Token) {
   return game.dm || (!!character && canEditCharacter(character));
 }
 
-type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters' | 'monsters' | 'log' | 'maps' | 'undo' | 'code' | 'note' | 'casts' | 'aimed'
+type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters' | 'monsters' | 'log' | 'maps' | 'undo' | 'code' | 'note' | 'casts' | 'aimed' | 'progress' | 'watch'
   | 'selection'; // from map.ts, when other tokens are selected
 type Listener = (message?: ServerMessage) => void;
 
@@ -105,12 +107,12 @@ function receive(message: ServerMessage) {
       // The server was updated while this page was open, so get the new page.
       if (version && version !== message.version) return location.reload();
       version = message.version;
-      const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo, casts } = message;
-      Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo, casts });
+      const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo, casts, progress, watch } = message;
+      Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo, casts, progress, watch });
       login = { ...login, personId, name: '' }; // so reconnecting is automatic
       waiting.clear();
       tell('online');
-      for (const topic of ['map', 'characters', 'monsters', 'tokens', 'combat', 'log', 'maps', 'undo', 'code', 'casts'] as const) tell(topic, message);
+      for (const topic of ['map', 'characters', 'monsters', 'tokens', 'combat', 'log', 'maps', 'undo', 'code', 'casts', 'progress', 'watch'] as const) tell(topic, message);
       break;
     }
     case 'players':
@@ -126,6 +128,18 @@ function receive(message: ServerMessage) {
       game.casts = message.casts;
       tell('casts', message);
       break;
+    case 'progress':
+      game.progress = message.progress;
+      tell('progress', message);
+      break;
+    case 'watch': {
+      // While somebody types, the newest line changes and keeps its id.
+      const at = game.watch.findIndex(({ id }) => id === message.change.id);
+      if (at < 0) game.watch.push(message.change); else game.watch[at] = message.change;
+      if (game.watch.length > 1000) game.watch.shift();
+      tell('watch', message);
+      break;
+    }
     case 'note':
     case 'aimed':
       tell(message.type, message);
