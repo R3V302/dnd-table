@@ -89,6 +89,8 @@ export interface TurnEntry {
   name: string;
   initiative: number;
   canEdit: boolean;
+  moved: number;  // feet walked this round
+  dashed: number; // extra feet from dashing this round
 }
 
 // One line in the log.
@@ -112,8 +114,6 @@ export interface LogEntry {
 export interface Combat {
   round: number;
   turnOf: string; // token id, or empty when you can't see whose turn it is
-  moved: number;  // feet walked this turn
-  dashed: number; // extra feet from dashing
   order: TurnEntry[];
 }
 
@@ -132,7 +132,7 @@ type ForEach<Extra extends { [C in Collection]: object }> =
 export type ClientMessage =
   | { type: 'join'; code: string; personId: string; name: string }
   | ({ type: 'add' } & ForEach<{ [C in Collection]: { fields: Partial<Collections[C]> } }>)
-  | ({ type: 'update'; id: string } & ForEach<{ [C in Collection]: { fields: Partial<Collections[C]> } }>)
+  | ({ type: 'update'; id: string; on?: boolean } & ForEach<{ [C in Collection]: { fields: Partial<Collections[C]> } }>)
   | { type: 'remove'; collection: Collection; id: string }
   | { type: 'carve'; cells: string[]; open: boolean }
   | { type: 'resizeMap'; cols: number; rows: number }
@@ -145,6 +145,8 @@ export type ClientMessage =
   | { type: 'hurt'; collection: 'characters' | 'monsters'; ids: string[]; value: number }
   | { type: 'deploy'; fields: Partial<Monster>; x: number; y: number; count: number; on: boolean }
   | { type: 'duplicate'; ids: string[] }
+  // How many squares to move. With on, it costs no movement.
+  | { type: 'moveGroup'; ids: string[]; x: number; y: number; on: boolean }
   // id is the token that rolls, on is for a secret roll, and value is what real
   // dice show.
   | { type: 'roll'; dice: string; name: string; id: string; mode: string; on: boolean; real: boolean; value: number }
@@ -152,7 +154,7 @@ export type ClientMessage =
 
 export type ServerMessage =
   | { type: 'whoAreYou'; people: Person[] }
-  | { type: 'welcome'; you: string; personId: string; dm: boolean; map: GameMap;
+  | { type: 'welcome'; version: string; you: string; personId: string; dm: boolean; map: GameMap;
       tokens: Record<string, Token>; characters: Record<string, Character>;
       monsters: Record<string, Monster>; combat: Combat | null; log: LogEntry[] }
   | { type: 'log'; entry: LogEntry }

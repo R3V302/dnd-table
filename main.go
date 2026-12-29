@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
 	"flag"
 	"fmt"
@@ -25,6 +26,17 @@ import (
 //
 //go:embed web/index.html web/style.css web/app.js web/monsters.json web/*.woff2
 var packed embed.FS
+
+// version changes whenever the page does. Browsers that still have the old page
+// open notice it when they reconnect, and reload.
+var version = func() string {
+	hash := sha256.New()
+	for _, name := range []string{"index.html", "style.css", "app.js"} {
+		data, _ := packed.ReadFile("web/" + name)
+		hash.Write(data)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)[:8])
+}()
 
 const maxImage = 15 << 20 // 15 MB
 

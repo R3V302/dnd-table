@@ -44,7 +44,7 @@ type Message struct {
 	Cols int `json:"cols"` // resizeMap
 	Rows int `json:"rows"`
 
-	On    bool `json:"on"`    // setVision
+	On    bool `json:"on"`    // setVision, and a yes or no for others
 	Value int  `json:"value"` // setInitiative, hurt
 
 	Dice string `json:"dice"` // roll, such as "1d20+5"
@@ -87,6 +87,8 @@ func (t *Table) handle(m Message, from *Player) {
 	switch m.Type {
 	case "deploy":
 		t.deploy(m, from)
+	case "moveGroup":
+		t.moveGroup(m)
 	case "duplicate":
 		t.duplicate(m.IDs, from)
 	case "carve":
@@ -189,12 +191,9 @@ func (t *Table) update(m Message, from *Player) {
 			}
 			next.tidy(t.room.Map)
 			moved := next.X != token.X || next.Y != token.Y
-			if moved && !from.dm && !t.walk(token, next.X, next.Y) {
+			if moved && !t.walk(token, next.X, next.Y, from, m.On) {
 				t.refuse(m, token, from)
 				return
-			}
-			if moved && from.dm {
-				t.countWalk(token, next.X, next.Y)
 			}
 			*token = next
 		}
@@ -262,6 +261,10 @@ func (t *Table) remove(m Message, from *Player) {
 	case "tokens":
 		token, found := t.room.Tokens[m.ID]
 		if !found || !t.canEditToken(from, token) {
+			return
+		}
+		// Or a player could get new movement by leaving and coming back.
+		if !from.dm && t.turnEntry(m.ID) != nil {
 			return
 		}
 		t.removeToken(m.ID)

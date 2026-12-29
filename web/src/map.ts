@@ -8,7 +8,7 @@ import { openMonster } from './monsters';
 import { openMapMenu, openTokenMenu } from './menu';
 import { amountIn, describe, hurtTokens, numbersOf } from './health';
 import { startCamera } from './camera';
-import { FEET, canMoveNow, feetLeft, moveLimit, walkableFrom } from './movement';
+import { FEET, canMoveNow, feetLeft, inFight, moveLimit, movesFreely, walkableFrom } from './movement';
 
 const board = $('board');
 const canvas = $<HTMLCanvasElement>('grid');
@@ -28,14 +28,20 @@ interface Drag {
   grabX: number; grabY: number;
   x: number; y: number;           // the square it is over now
   allowed: boolean;               // may it be put down there?
-  walkable: Map<string, number>;  // feet to each square, for players
+  walkable: Map<string, number>;  // feet to each square, when it has to walk
+  group: string[];                // everything that moves along, itself included
 }
+
+// In a fight, players first plan a move and then confirm it. Until then nobody
+// else sees it, no movement is spent, and nothing new comes into view.
+interface Plan { id: string; from: string; x: number; y: number; feet: number }
 
 let cell = 40;        // size of one square on screen, in pixels
 let tool: Tool = 'move';
 const selection = new Set<string>(); // ids of all selected tokens
 let selected = '';    // the selected token, or empty if there are none or several
 let drag: Drag | null = null; // the token being dragged right now
+let plan: Plan | null = null;
 let justDragged = false; // so letting go of a token doesn't count as a click
 const stroke = new Set<string>(); // squares touched while digging
 
@@ -155,6 +161,7 @@ function initials(name: string) {
 function drawTokens() {
   for (const id of selection) if (!game.tokens[id]) selection.delete(id);
   selected = selection.size === 1 ? [...selection][0] : '';
+  checkPlan();
   for (const el of [...layer.children] as HTMLElement[]) if (!game.tokens[el.dataset.id!]) el.remove();
 
   for (const token of Object.values(game.tokens)) {
@@ -189,15 +196,18 @@ function drawTokens() {
     el.style.setProperty('--size', String(token.size));
     el.classList.toggle('turn', game.combat?.turnOf === token.id);
     // Slide to a new square, but don't slide when the map is only zooming.
-    const square = `${token.x},${token.y}`;
-    if (drag?.id !== token.id) {
+    const at = placeOf(token);
+    const square = `${at.x},${at.y}`;
+    el.classList.toggle('planned', plan?.id === token.id);
+    if (!drag?.group.includes(token.id)) {
       el.classList.toggle('glide', !!el.dataset.square && el.dataset.square !== square);
       el.dataset.square = square;
-      place(el, token.x * cell, token.y * cell);
+      place(el, at.x * cell, at.y * cell);
     }
   }
   drawTokenBar();
   drawGroupBar();
+  drawPlan();
   drawReach();
   drawDarkHint();
   tell('selection');
@@ -237,7 +247,7 @@ function drawTokenBar() {
   nameInput.closest('label')!.hidden = !game.dm || !!character?.ownerId;
   sizeInput.closest('label')!.hidden = !game.dm;
   colorInput.closest('label')!.hidden = !mine;
-  $('remove-token').hidden = !mine;
+  $('remove-token').hidden = !mine || (!game.dm && inFight(token));
   $('open-sheet').hidden = !character && !game.monsters[token.monsterId];
   $('toggle-hidden').textContent = token.hidden ? 'Reveal to players' : 'Hide from players';
   if (document.activeElement !== nameInput) nameInput.value = token.name;
@@ -269,7 +279,58 @@ const isAdding = (event: MouseEvent) =>
   game.dm && (event.shiftKey || event.ctrlKey || event.metaKey);
 
 const updateToken = (id: string, fields: Partial<Token>) =>
-  change({ type: 'update', collection: 'tokens', id, fields });
+  change({ type: 'update', collection: 'tokens', id, fields, on: movesFreely() });
+
+// ---------- Planning a move ----------
+
+// Where to draw a token: at its planned square, if it has one.
+const placeOf = (token: Token) => (plan?.id === token.id ? plan : token);
+const mustPlan = (token: Token) => !game.dm && inFight(token);
+export const hasPlan = () => plan !== null;
+
+// Forget the plan when it's no longer possible, such as when the turn is over.
+function checkPlan() {
+  if (!plan) return;
+  const token = game.tokens[plan.id];
+  if (!token || !mustPlan(token) || !canMoveNow(token)
+    || plan.from !== `${token.x},${token.y}` || plan.feet > moveLimit(token)) plan = null;
+}
+
+function moveTo(token: Token, x: number, y: number, feet: number) {
+  if (!mustPlan(token)) {
+    if (x !== token.x || y !== token.y) updateToken(token.id, { x, y });
+  } else if (x === token.x && y === token.y) {
+    plan = null;
+  } else {
+    plan = { id: token.id, from: `${token.x},${token.y}`, x, y, feet };
+  }
+}
+
+function drawPlan() {
+  const token = plan && game.tokens[plan.id];
+  $('plan-bar').hidden = !token;
+  const origin = $('origin');
+  origin.hidden = !token;
+  if (!plan || !token) return;
+  place(origin, token.x * cell, token.y * cell);
+  origin.style.setProperty('--size', String(token.size));
+  const left = (feetLeft(token) ?? 0) - plan.feet;
+  $('plan-text').textContent = `Move ${plan.feet} ft? You’ll have ${left} ft left.`;
+}
+
+function confirmPlan() {
+  if (!plan) return;
+  const { id, x, y } = plan;
+  plan = null;
+  updateToken(id, { x, y });
+  drawTokens();
+}
+function cancelPlan() {
+  plan = null;
+  drawTokens();
+}
+$('plan-go').onclick = confirmPlan;
+$('plan-cancel').onclick = cancelPlan;
 
 // ---------- Moving tokens ----------
 
@@ -287,12 +348,14 @@ layer.addEventListener('pointerdown', (event) => {
   const el = tokenAt(event);
   if (!el || tool !== 'move' || event.button !== 0 || isAdding(event)) return;
   const token = game.tokens[el.dataset.id!];
-  if (!canMoveNow(token)) return; // the click below still selects it
+  const group = game.dm && selection.size > 1 && selection.has(token.id) ? [...selection] : [token.id];
+  if (group.length === 1 && !canMoveNow(token)) return; // the click below still selects it
+  const at = placeOf(token);
   justDragged = false;
   drag = {
     id: token.id, el, pointer: event.pointerId,
-    grabX: event.clientX - token.x * cell, grabY: event.clientY - token.y * cell,
-    x: token.x, y: token.y, allowed: true, walkable: walkableFrom(token),
+    grabX: event.clientX - at.x * cell, grabY: event.clientY - at.y * cell,
+    x: at.x, y: at.y, allowed: true, walkable: walkableFrom(token), group,
   };
   el.setPointerCapture(event.pointerId);
   if (!selection.has(token.id)) selectOnly([token.id]);
@@ -304,15 +367,29 @@ layer.addEventListener('pointermove', (event) => {
   if (!token) { drag = null; return; }
   const left = event.clientX - drag.grabX;
   const top = event.clientY - drag.grabY;
-  place(drag.el, left, top);
+  // Everything in the group moves by the same distance on screen.
+  for (const id of drag.group) {
+    const other = game.tokens[id];
+    const el = layer.querySelector<HTMLElement>(`[data-id="${id}"]`);
+    if (!other || !el) continue;
+    el.classList.remove('glide');
+    place(el, left + (other.x - token.x) * cell, top + (other.y - token.y) * cell);
+  }
   justDragged = true;
   const x = Math.max(0, Math.min(game.map.cols - token.size, Math.round(left / cell)));
   const y = Math.max(0, Math.min(game.map.rows - token.size, Math.round(top / cell)));
-  // Players walk around walls. The DM may put tokens anywhere, so for the DM we
-  // just measure. Diagonals count the same as straight lines.
-  const feet = game.dm
-    ? FEET * Math.max(Math.abs(x - token.x), Math.abs(y - token.y))
-    : drag.walkable.get(`${x},${y}`);
+  // Diagonals count the same as straight lines.
+  const straight = FEET * Math.max(Math.abs(x - token.x), Math.abs(y - token.y));
+  if (drag.group.length > 1) {
+    // The server lets each one walk as far as it can.
+    Object.assign(drag, { x, y, allowed: true });
+    drag.el.dataset.feet = `${drag.group.length} tokens, ${straight} ft`;
+    return;
+  }
+  // Players walk around walls, and in a fight everybody does. Otherwise the DM
+  // may put tokens anywhere, so then we just measure.
+  const walks = !game.dm || (inFight(token) && !movesFreely());
+  const feet = walks ? drag.walkable.get(`${x},${y}`) : straight;
   const limit = moveLimit(token);
   Object.assign(drag, { x, y, allowed: feet !== undefined && feet <= limit });
   drag.el.classList.toggle('blocked', !drag.allowed);
@@ -323,17 +400,27 @@ layer.addEventListener('pointermove', (event) => {
 
 function endDrag(event: PointerEvent) {
   if (!drag || event.pointerId !== drag.pointer) return;
-  const { id, el, x, y, allowed } = drag;
+  const { id, el, x, y, allowed, walkable, group } = drag;
   const token = game.tokens[id];
   delete el.dataset.feet;
   el.classList.remove('blocked');
   delete el.dataset.square; // it is under the mouse, so don't slide
   drag = null;
-  // The move happens when you let go, so nobody can peek around a corner first.
-  if (token && allowed && event.type === 'pointerup' && (x !== token.x || y !== token.y)) {
-    updateToken(id, { x, y });
+  if (token && justDragged && allowed && event.type === 'pointerup') {
+    if (group.length > 1) moveGroup(group, x - token.x, y - token.y);
+    else moveTo(token, x, y, walkable.get(`${x},${y}`) ?? 0);
   }
   drawTokens();
+}
+
+function moveGroup(ids: string[], x: number, y: number) {
+  if (!x && !y) return;
+  change({ type: 'moveGroup', ids, x, y, on: movesFreely() });
+  // Show it at once. The server then sends where each one really ended up.
+  for (const id of ids) {
+    const token = game.tokens[id];
+    if (token) Object.assign(token, { x: token.x + x, y: token.y + y });
+  }
 }
 layer.addEventListener('pointerup', endDrag);
 layer.addEventListener('pointercancel', endDrag);
@@ -368,14 +455,23 @@ const STEPS: Record<string, [number, number] | undefined> = {
 };
 
 layer.addEventListener('keydown', (event) => {
+  if (plan && (event.key === 'Enter' || event.key === 'Escape')) {
+    event.preventDefault();
+    if (event.key === 'Enter') confirmPlan(); else cancelPlan();
+    return;
+  }
   const token = game.tokens[tokenAt(event)?.dataset.id ?? ''];
   const step = STEPS[event.key];
   if (!token || !step || !canMoveNow(token)) return;
   event.preventDefault();
-  const x = Math.max(0, token.x + step[0]);
-  const y = Math.max(0, token.y + step[1]);
-  if (!game.dm && (walkableFrom(token).get(`${x},${y}`) ?? Infinity) > moveLimit(token)) return;
-  updateToken(token.id, { x, y });
+  const at = placeOf(token);
+  const x = Math.max(0, at.x + step[0]);
+  const y = Math.max(0, at.y + step[1]);
+  const walks = !game.dm || (inFight(token) && !movesFreely());
+  const feet = walks ? walkableFrom(token).get(`${x},${y}`) ?? Infinity : FEET;
+  if (feet > moveLimit(token) || feet === Infinity) return;
+  moveTo(token, x, y, feet);
+  drawTokens();
 });
 
 // ---------- Digging rooms ----------
@@ -429,7 +525,10 @@ const camera = startCamera({
   canBoxSelect: isAdding,
   onEmptyClick: () => selectOnly([]),
   onBox(left, top, right, bottom) {
-    for (const { id, x, y, size } of Object.values(game.tokens)) {
+    // Only monsters, so you don't hide or move the player they surround. Shift
+    // and click still adds a player.
+    for (const { id, x, y, size, characterId } of Object.values(game.tokens)) {
+      if (game.characters[characterId]?.ownerId) continue;
       if (x < right && x + size > left && y < bottom && y + size > top) selection.add(id);
     }
     drawTokens();
@@ -557,3 +656,4 @@ on('tokens', (message) => {
 on('characters', drawTokens);
 on('monsters', drawTokens);
 on('combat', drawTokens);
+$('move-freely').onchange = drawTokens;

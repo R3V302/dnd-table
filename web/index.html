@@ -73,6 +73,7 @@
           <button id="dash">Dash</button>
           <button id="next-turn" class="primary">Next turn</button>
           <button id="end-combat" class="dm-only">End combat</button>
+          <label class="check dm-only"><input id="move-freely" type="checkbox"> Move freely</label>
         </div>
         <ol id="order"></ol>
       </section>
@@ -85,10 +86,17 @@
             <img id="map-image" alt="" draggable="false" hidden>
             <canvas id="grid"></canvas>
             <canvas id="reach"></canvas>
+            <div id="origin" hidden></div>
             <div id="tokens"></div>
             <div id="select-box" hidden></div>
           </div>
         </div>
+      </div>
+
+      <div id="plan-bar" hidden>
+        <p id="plan-text" role="status"></p>
+        <button id="plan-go" class="primary">Move here</button>
+        <button id="plan-cancel">Go back</button>
       </div>
 
       <div id="group-bar" hidden>
