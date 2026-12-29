@@ -64,8 +64,10 @@ sudo nginx -t && sudo systemctl reload nginx
 ## Your room codes
 
 ```
-sudo journalctl -u dnd-table | grep code
+sudo cat /var/lib/dnd-table/codes.txt
 ```
+
+They stay the same after a restart or an update. As the DM, you also find the player code under Map settings.
 
 ## Updating
 
@@ -95,10 +97,26 @@ rm -r dnd-data
 
 ## Backup
 
-The whole game is in `/var/lib/dnd-table`. This makes a copy with today's date in your home folder:
+The table makes a copy every day in `/var/lib/dnd-table/backups`, and keeps the last 14. To see them:
 
 ```
-sudo tar czf ~/dnd-$(date +%F).tar.gz -C /var/lib dnd-table
+sudo ls /var/lib/dnd-table/backups
+```
+
+To go back to one, choose its date. This throws away everything since then:
+
+```
+sudo systemctl stop dnd-table
+sudo cp /var/lib/dnd-table/backups/room-2026-12-29.json /var/lib/dnd-table/room.json
+sudo chown dnd:dnd /var/lib/dnd-table/room.json
+sudo systemctl start dnd-table
+```
+
+Those copies are on the same server. For one that survives a broken server, run this on your own computer now and then:
+
+```
+ssh -t you@your-server 'sudo tar czf dnd-backup.tar.gz -C /var/lib dnd-table && sudo chown $USER dnd-backup.tar.gz'
+scp you@your-server:dnd-backup.tar.gz .
 ```
 
 ## When something is wrong

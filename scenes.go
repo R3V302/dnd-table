@@ -103,7 +103,19 @@ func (t *Table) sceneMessage(m Message, from *Player) {
 		if scene == nil || scene.ID == t.room.Live {
 			return // the players are there
 		}
+		monsters := map[string]*Monster{}
+		for _, token := range scene.Tokens {
+			if monster := t.room.Monsters[token.MonsterID]; monster != nil {
+				monsters[monster.ID] = monster
+			}
+		}
 		t.deleteScene(scene)
+		t.canUndo(from, "delete “"+scene.Name+"”", func() {
+			t.room.Scenes[scene.ID] = scene
+			for id, monster := range monsters {
+				t.room.Monsters[id] = monster
+			}
+		})
 	}
 	t.changed = true
 	t.sendMaps()
@@ -189,9 +201,6 @@ func (t *Table) takeFromOtherMaps(characterID string) {
 func (t *Table) deleteScene(scene *Scene) {
 	for _, token := range scene.Tokens {
 		delete(t.room.Monsters, token.MonsterID)
-	}
-	if scene.Map.Image != nil {
-		os.Remove(t.imageFile(scene.Map.Image.ID))
 	}
 	delete(t.room.Scenes, scene.ID)
 	if t.scene == scene {

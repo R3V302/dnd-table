@@ -12,6 +12,8 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -64,7 +66,17 @@ func openTable(dataDir string) (*Table, error) {
 	for _, monster := range t.room.Monsters {
 		monster.tidy()
 	}
+	if len(data) > 0 {
+		t.backUp(data) // before anything about it changes
+		if t.room.OldMap != nil {
+			os.WriteFile(filepath.Join(t.backupDir(), "before-several-maps.json"), data, 0o600)
+		}
+	}
 	t.openScenes()
+	t.cleanImages()
+	if err := t.writeCodes(); err != nil {
+		return nil, err
+	}
 	t.changed = true
 	return t, t.save()
 }
@@ -101,6 +113,10 @@ func (t *Table) saveEverySecond() {
 	for range time.Tick(time.Second) {
 		if err := t.save(); err != nil {
 			log.Println("could not save:", err)
+			continue
+		}
+		if data, err := os.ReadFile(t.roomFile()); err == nil && t.needsBackup() {
+			t.backUp(data)
 		}
 	}
 }
@@ -142,4 +158,89 @@ func newCode() string {
 		code[i] = letters[n.Int64()]
 	}
 	return string(code)
+}
+
+// ---------- Backups ----------
+
+const keepBackups = 14
+
+func (t *Table) backupDir() string { return filepath.Join(t.dataDir, "backups") }
+
+// todaysBackup is one file per day, named so that they sort by date.
+func (t *Table) todaysBackup() string {
+	return filepath.Join(t.backupDir(), "room-"+time.Now().Format("2006-01-02")+".json")
+}
+
+func (t *Table) needsBackup() bool {
+	_, err := os.Stat(t.todaysBackup())
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// backUp keeps a copy of the game for each day, and clears out the oldest ones.
+// Pictures aren't in it, but they are only deleted when no copy needs them.
+func (t *Table) backUp(data []byte) {
+	if !t.needsBackup() {
+		return
+	}
+	if err := os.MkdirAll(t.backupDir(), 0o700); err != nil {
+		log.Println("could not make a backup:", err)
+		return
+	}
+	if err := os.WriteFile(t.todaysBackup(), data, 0o600); err != nil {
+		log.Println("could not make a backup:", err)
+		return
+	}
+	files, _ := filepath.Glob(filepath.Join(t.backupDir(), "room-*.json"))
+	slices.Sort(files)
+	for len(files) > keepBackups {
+		os.Remove(files[0])
+		files = files[1:]
+	}
+}
+
+// cleanImages deletes pictures that no map and no backup uses any more.
+func (t *Table) cleanImages() {
+	images, _ := filepath.Glob(t.imageFile("*"))
+	if len(images) == 0 {
+		return
+	}
+	var saves strings.Builder
+	files, _ := filepath.Glob(filepath.Join(t.backupDir(), "room-*.json"))
+	for _, file := range files {
+		data, _ := os.ReadFile(file)
+		saves.Write(data)
+	}
+	data, _ := json.Marshal(t.room)
+	saves.Write(data)
+	for _, image := range images {
+		id := strings.TrimPrefix(filepath.Base(image), "map-image-")
+		if !strings.Contains(saves.String(), `"`+id+`"`) {
+			os.Remove(image)
+		}
+	}
+}
+
+// ---------- Codes ----------
+
+func (t *Table) codesFile() string { return filepath.Join(t.dataDir, "codes.txt") }
+
+// writeCodes puts the codes in a small file, so you can find them quickly.
+func (t *Table) writeCodes() error {
+	text := fmt.Sprintf("Player code: %s\nDM code:     %s\n", t.room.Code, t.room.DMCode)
+	return os.WriteFile(t.codesFile(), []byte(text), 0o600)
+}
+
+// newPlayerCode is for when the code ended up with the wrong people. Everybody
+// who is playing now can stay.
+func (t *Table) newPlayerCode() {
+	t.room.Code = newCode()
+	t.changed = true
+	if err := t.writeCodes(); err != nil {
+		log.Println("could not write the codes:", err)
+	}
+	for _, p := range t.players {
+		if p.dm {
+			p.sendObject(object{"type": "code", "code": t.room.Code})
+		}
+	}
 }

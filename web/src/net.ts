@@ -18,6 +18,8 @@ export const game = {
   log: [] as LogEntry[],
   maps: [] as MapName[], // always empty for players
   live: '',              // id of the map where the players are
+  code: '',              // the player code, only for the DM
+  undo: '',              // what the DM can undo, or empty
   online: [] as string[],
   people: [] as Person[],
 };
@@ -30,7 +32,7 @@ export function canEditToken(token: Token) {
   return game.dm || (!!character && canEditCharacter(character));
 }
 
-type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters' | 'monsters' | 'log' | 'maps'
+type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters' | 'monsters' | 'log' | 'maps' | 'undo' | 'code'
   | 'selection'; // from map.ts, when other tokens are selected
 type Listener = (message?: ServerMessage) => void;
 
@@ -102,12 +104,12 @@ function receive(message: ServerMessage) {
       // The server was updated while this page was open, so get the new page.
       if (version && version !== message.version) return location.reload();
       version = message.version;
-      const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live } = message;
-      Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live });
+      const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo } = message;
+      Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo });
       login = { ...login, personId, name: '' }; // so reconnecting is automatic
       waiting.clear();
       tell('online');
-      for (const topic of ['map', 'characters', 'monsters', 'tokens', 'combat', 'log', 'maps'] as const) tell(topic, message);
+      for (const topic of ['map', 'characters', 'monsters', 'tokens', 'combat', 'log', 'maps', 'undo', 'code'] as const) tell(topic, message);
       break;
     }
     case 'players':
@@ -118,6 +120,14 @@ function receive(message: ServerMessage) {
     case 'map':
       game.map = message.map;
       tell('map', message);
+      break;
+    case 'undo':
+      game.undo = message.label;
+      tell('undo', message);
+      break;
+    case 'code':
+      game.code = message.code;
+      tell('code', message);
       break;
     case 'maps':
       game.maps = message.maps;

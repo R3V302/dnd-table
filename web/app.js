@@ -42,6 +42,10 @@
     // always empty for players
     live: "",
     // id of the map where the players are
+    code: "",
+    // the player code, only for the DM
+    undo: "",
+    // what the DM can undo, or empty
     online: [],
     people: []
   };
@@ -105,12 +109,12 @@
       case "welcome": {
         if (version && version !== message.version) return location.reload();
         version = message.version;
-        const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live } = message;
-        Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live });
+        const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo } = message;
+        Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo });
         login = { ...login, personId, name: "" };
         waiting.clear();
         tell("online");
-        for (const topic of ["map", "characters", "monsters", "tokens", "combat", "log", "maps"]) tell(topic, message);
+        for (const topic of ["map", "characters", "monsters", "tokens", "combat", "log", "maps", "undo", "code"]) tell(topic, message);
         break;
       }
       case "players":
@@ -121,6 +125,14 @@
       case "map":
         game.map = message.map;
         tell("map", message);
+        break;
+      case "undo":
+        game.undo = message.label;
+        tell("undo", message);
+        break;
+      case "code":
+        game.code = message.code;
+        tell("code", message);
         break;
       case "maps":
         game.maps = message.maps;
@@ -1941,6 +1953,39 @@
   });
   on("maps", draw5);
   on("map", draw5);
+  var undoButton = $("undo");
+  undoButton.onclick = () => change({ type: "undo" });
+  on("undo", () => {
+    undoButton.disabled = !game.undo;
+    undoButton.title = game.undo ? `Undo: ${game.undo} (Ctrl+Z)` : "Nothing to undo";
+  });
+  document.addEventListener("keydown", (event) => {
+    const typing = event.target.closest("input, textarea, select");
+    if (!game.dm || typing || event.key !== "z" || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    change({ type: "undo" });
+  });
+  on("code", () => {
+    $("player-code").textContent = game.code;
+  });
+  $("copy-code").onclick = async () => {
+    const text2 = `${location.origin}
+Code: ${game.code}`;
+    try {
+      await navigator.clipboard.writeText(text2);
+      $("copy-code").textContent = "Copied";
+      setTimeout(() => {
+        $("copy-code").textContent = "Copy the address and code";
+      }, 2e3);
+    } catch {
+      prompt("Copy this:", text2.replace("\n", "  "));
+    }
+  };
+  $("new-code").onclick = () => {
+    if (confirm("Make a new player code? Everybody has to type the new one next time they join.")) {
+      change({ type: "newCode" });
+    }
+  };
 
   // web/src/main.ts
   var codeForm = $("join-form");

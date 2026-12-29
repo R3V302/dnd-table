@@ -74,3 +74,37 @@ document.addEventListener('pointerdown', (event) => {
 
 on('maps', draw);
 on('map', draw);
+
+// ---------- Undo ----------
+
+const undoButton = $<HTMLButtonElement>('undo');
+undoButton.onclick = () => change({ type: 'undo' });
+on('undo', () => {
+  undoButton.disabled = !game.undo;
+  undoButton.title = game.undo ? `Undo: ${game.undo} (Ctrl+Z)` : 'Nothing to undo';
+});
+document.addEventListener('keydown', (event) => {
+  const typing = (event.target as Element).closest('input, textarea, select');
+  if (!game.dm || typing || event.key !== 'z' || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
+  event.preventDefault();
+  change({ type: 'undo' });
+});
+
+// ---------- The player code ----------
+
+on('code', () => { $('player-code').textContent = game.code; });
+$('copy-code').onclick = async () => {
+  const text = `${location.origin}\nCode: ${game.code}`;
+  try {
+    await navigator.clipboard.writeText(text);
+    $('copy-code').textContent = 'Copied';
+    setTimeout(() => { $('copy-code').textContent = 'Copy the address and code'; }, 2000);
+  } catch {
+    prompt('Copy this:', text.replace('\n', '  ')); // some browsers don't allow copying
+  }
+};
+$('new-code').onclick = () => {
+  if (confirm('Make a new player code? Everybody has to type the new one next time they join.')) {
+    change({ type: 'newCode' });
+  }
+};

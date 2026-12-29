@@ -80,7 +80,7 @@ func (t *Table) serveSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dm := t.isDMCode(hello.Code)
-	if !dm && !sameCode(hello.Code, t.room.Code) {
+	if !dm && !t.isPlayerCode(hello.Code) {
 		time.Sleep(700 * time.Millisecond) // slows down guessing
 		conn.WriteControl(websocket.CloseMessage,
 			websocket.FormatCloseMessage(4001, "Wrong room code"), time.Now().Add(time.Second))
@@ -141,6 +141,27 @@ func (p *Player) write() {
 
 func sameCode(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+func (t *Table) isPlayerCode(code string) bool {
+	t.mu.Lock() // the DM can change it
+	defer t.mu.Unlock()
+	return sameCode(code, t.room.Code)
+}
+
+// codeFor is the player code, for the DM to pass on.
+func (t *Table) codeFor(p *Player) string {
+	if p.dm {
+		return t.room.Code
+	}
+	return ""
+}
+
+func (t *Table) undoFor(p *Player) string {
+	if p.dm {
+		return t.undoLabel()
+	}
+	return ""
 }
 
 func (t *Table) isDMCode(code string) bool { return sameCode(code, t.room.DMCode) }
@@ -217,6 +238,7 @@ func (t *Table) welcome(p *Player) {
 		"map": t.mapFor(p), "tokens": tokens, "characters": characters, "monsters": monsters,
 		"combat": t.combatFor(p), "log": t.logFor(p),
 		"maps": t.mapsFor(p)["maps"], "live": t.room.Live,
+		"code": t.codeFor(p), "undo": t.undoFor(p),
 	})
 }
 

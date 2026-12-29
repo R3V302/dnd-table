@@ -8,7 +8,6 @@ package main
 
 import (
 	"encoding/json"
-	"os"
 	"slices"
 	"sync"
 )
@@ -21,6 +20,9 @@ type Table struct {
 	players []*Player
 	changed bool // true when there is something to save
 	dataDir string
+
+	undo    []undoStep // newest last, see undo.go
+	undoing bool
 
 	scene *Scene // the scene that the current message is about, see scenes.go
 }
@@ -85,6 +87,10 @@ func (t *Table) handle(m Message, from *Player) {
 		return
 	}
 	switch m.Type {
+	case "undo":
+		t.undoLast()
+	case "newCode":
+		t.newPlayerCode()
 	case "addMap", "renameMap", "viewMap", "showMap", "deleteMap":
 		t.sceneMessage(m, from)
 	case "setStart":
@@ -93,23 +99,24 @@ func (t *Table) handle(m Message, from *Player) {
 	case "deploy":
 		t.deploy(m, from)
 	case "moveGroup":
-		t.moveGroup(m)
+		t.moveGroup(m, from)
 	case "duplicate":
 		t.duplicate(m.IDs, from)
 	case "carve":
+		t.undoMap("digging", from)
 		t.carve(m.Cells, m.Open)
 	case "resizeMap":
+		t.undoMap("change the size", from)
 		t.resizeMap(m.Cols, m.Rows)
 	case "setVision":
 		t.scene.Map.Vision = m.On
 		t.mapChanged()
 	case "forgetExplored":
+		t.undoMap("forget explored rooms", from)
 		t.scene.Map.Explored = nil
 		t.mapChanged()
 	case "removeImage":
-		if t.scene.Map.Image != nil {
-			os.Remove(t.imageFile(t.scene.Map.Image.ID))
-		}
+		t.undoMap("remove the picture", from)
 		t.scene.Map.Image = nil
 		t.scene.Map.Explored = nil
 		t.mapChanged()
@@ -202,7 +209,11 @@ func (t *Table) update(m Message, from *Player) {
 			}
 			next.tidy(t.scene.Map)
 			moved := next.X != token.X || next.Y != token.Y
+			if moved {
+				t.undoMove(token, from)
+			}
 			if moved && !t.walk(token, next.X, next.Y, from, m.On) {
+				t.forgetUndo(from)
 				t.refuse(m, token, from)
 				return
 			}
@@ -278,12 +289,17 @@ func (t *Table) remove(m Message, from *Player) {
 		if !from.dm && t.turnEntry(m.ID) != nil {
 			return
 		}
+		t.undoRemoveToken(m.ID, from)
 		t.removeToken(m.ID)
 	case "characters":
 		character, found := t.room.Characters[m.ID]
 		if !found || !t.canEditCharacter(from, character) {
 			return
 		}
+		t.canUndo(from, "delete "+character.Name, func() {
+			t.room.Characters[character.ID] = character
+			t.tell("characters", character.ID, nil, "")
+		})
 		t.removeCharacterToken(m.ID)
 		t.takeFromOtherMaps(m.ID)
 		delete(t.room.Characters, m.ID)
@@ -293,6 +309,11 @@ func (t *Table) remove(m Message, from *Player) {
 		if monster, found := t.room.Monsters[m.ID]; !found || !monster.Saved || !from.dm {
 			return
 		}
+		monster := t.room.Monsters[m.ID]
+		t.canUndo(from, "delete "+monster.Name, func() {
+			t.room.Monsters[monster.ID] = monster
+			t.tell("monsters", monster.ID, nil, "")
+		})
 		delete(t.room.Monsters, m.ID)
 		t.tell("monsters", m.ID, nil, from.id)
 	default:
