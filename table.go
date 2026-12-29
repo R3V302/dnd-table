@@ -47,6 +47,10 @@ type Message struct {
 	On    bool `json:"on"`    // setVision
 	Value int  `json:"value"` // setInitiative, hurt
 
+	Dice string `json:"dice"` // roll, such as "1d20+5"
+	Mode string `json:"mode"` // advantage or disadvantage
+	Real bool   `json:"real"` // Value is what real dice show
+
 	IDs   []string `json:"ids"`   // hurt, duplicate
 	Count int      `json:"count"` // deploy
 	X     int      `json:"x"`
@@ -70,6 +74,8 @@ func (t *Table) handle(m Message, from *Player) {
 		t.remove(m, from)
 	case "startCombat", "endCombat", "nextTurn", "dash", "joinCombat", "leaveCombat", "setInitiative":
 		t.combatMessage(m, from)
+	case "roll":
+		t.roll(m, from)
 	case "hurt":
 		t.hurt(m, from)
 	}

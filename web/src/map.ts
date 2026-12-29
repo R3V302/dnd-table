@@ -256,6 +256,7 @@ function drawGroupBar() {
 
 // Select these tokens and nothing else. An empty list clears the selection.
 export const isSelected = (id: string) => selection.has(id);
+export const selectedTokens = () => [...selection];
 
 function selectOnly(ids: string[]) {
   selection.clear();

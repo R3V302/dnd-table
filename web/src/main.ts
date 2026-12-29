@@ -7,6 +7,7 @@ import './sheet';
 import './turns';
 import './monsters';
 import './party';
+import './dice';
 
 const codeForm = $<HTMLFormElement>('join-form');
 const codeInput = $<HTMLInputElement>('code');

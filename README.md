@@ -26,6 +26,17 @@ To try both at once, open the second one in a private window. Your game is saved
 | Select several tokens (DM) | Shift-click them, or hold Shift and drag a box around them |
 | Clear the selection | Click an empty part of the map |
 
+## Dice
+
+Everybody rolls from the Dice tab, or by clicking a skill, a save, an ability or an attack on their sheet. Write attacks like `Shortsword +7, 1d6+4 piercing`, one per line, and they get buttons. Monster sheets have them already.
+
+- **Advantage** counts for the next d20.
+- **I roll real dice** asks what your dice show, and adds the bonus for you.
+- **Secret rolls** (DM) are never sent to the players.
+- **Damage and Half** (DM) appear next to a damage roll when tokens are selected.
+
+Rolls for a monster only go to players who can see it. They hear the result, but not its bonus.
+
 ## Vision
 
 The DM's "Limit players' vision" box makes the dungeon dark. Players then see only what their own character can see, and rock blocks the view. On the character sheet, tick **Darkvision** or **Carrying a light**. A light also helps friends who can see the lit squares. Explored rooms stay on the map in shadow, without the monsters in them.
@@ -92,6 +103,8 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | `vision.go` | What each player can see |
 | `combat.go` | Turns, and how far a character can walk |
 | `monsters.go` | Monsters, damage and healing |
+| `dice.go` | Reading and rolling dice |
+| `log.go` | The log, and who may read what |
 | `types.go` | What a token and a character can have, and their limits |
 | `connection.go` | One WebSocket connection per player |
 | `store.go` | Saves and loads the game |
@@ -104,6 +117,8 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | `web/src/turns.ts` | The bar with everybody's turns |
 | `web/src/monsters.ts` | The monster panel and library |
 | `web/src/menu.ts` | The right-click menu |
+| `web/src/dice.ts` | The dice panel, the log and the pop-ups |
+| `web/src/attacks.ts` | Finds the dice in written attacks |
 | `web/src/party.ts` | The party panel |
 | `web/src/health.ts` | Showing hit points and dealing damage |
 | `web/monsters.json` | The monsters from the basic rules |

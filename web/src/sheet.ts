@@ -7,7 +7,8 @@ import { game, on, change, canEditCharacter } from './net';
 import { addToken } from './map';
 import { amountIn } from './health';
 import { ORDINALS } from './party';
-import { make, refill } from './dom';
+import { make, refillWhenNew } from './dom';
+import { drawAttacks } from './attacks';
 
 const sheet = $('sheet');
 let current = ''; // id of the open character, or empty
@@ -91,19 +92,23 @@ sheet.innerHTML = `<fieldset id="sheet-fields">
     ${Object.entries(ABILITIES).map(([key, name]) => `
       <div>
         <b>${name}</b>
-        <output data-mod="${key}"></output>
+        <button type="button" class="ability-roll" data-check="${key}"><output data-mod="${key}"></output></button>
         <input type="number" inputmode="numeric" data-field="${key}" min="1" max="30" aria-label="${name} score">
-        <button type="button" class="mark" data-save="${key}"><span>Save</span><output></output></button>
+        <div class="mark" data-save="${key}">
+          <button type="button" class="circle"></button>
+          <button type="button" class="roll"><span>Save</span><output></output></button>
+        </div>
       </div>`).join('')}
   </div>
 
   <h2>Skills</h2>
-  <p class="hint">Tap a skill once for proficiency, twice for expertise. Passive Perception <output data-show="passive"></output></p>
+  <p class="hint">Click a skill to roll it. Click its circle once for proficiency, twice for expertise. Passive Perception <output data-show="passive"></output></p>
   <div class="skills">
     ${Object.entries(SKILLS).map(([name, ability]) => `
-      <button type="button" class="mark" data-skill="${name}">
-        <span>${name} <small>${ABILITIES[ability].slice(0, 3)}</small></span><output></output>
-      </button>`).join('')}
+      <div class="mark" data-skill="${name}">
+        <button type="button" class="circle"></button>
+        <button type="button" class="roll"><span>${name} <small>${ABILITIES[ability].slice(0, 3)}</small></span><output></output></button>
+      </div>`).join('')}
   </div>
 
   <h2>Spell slots</h2>
@@ -116,7 +121,9 @@ sheet.innerHTML = `<fieldset id="sheet-fields">
   </details>
 
   ${Object.entries(LONG_TEXT).map(([key, label]) =>
-    `<label class="long">${label}<textarea data-field="${key}" rows="4"></textarea></label>`).join('')}
+    `<label class="long">${label}<textarea data-field="${key}" rows="4"
+      placeholder="${key === 'attacks' ? 'Shortsword +7, 1d6+4 piercing' : ''}"></textarea></label>
+    ${key === 'attacks' ? '<div id="attack-rolls" class="attacks"></div>' : ''}`).join('')}
 
   <div class="sheet-end">
     <button type="button" id="put-on-map" class="primary">Put on the map</button>
@@ -172,8 +179,10 @@ function draw() {
     else if (input !== document.activeElement) input.value = String(value);
   }
   drawSlots(c);
+  drawAttacks($('attack-rolls'), c.attacks, c.name);
   for (const key of ABILITY_KEYS) {
     find(`[data-mod="${key}"]`).textContent = signed(modifier(c[key]));
+    canRoll(find(`[data-check="${key}"]`), modifier(c[key]), `${ABILITIES[key]} check`);
     const save = find(`[data-save="${key}"]`);
     mark(save, c.saves.includes(key) ? 'proficient' : 'none', saveBonus(c, key), `${ABILITIES[key]} save`);
   }
@@ -200,14 +209,17 @@ function drawSlots(c: Character) {
   for (const input of sheet.querySelectorAll<HTMLInputElement>('[data-slot]')) {
     if (input !== document.activeElement) input.value = String(c.slots[Number(input.dataset.slot)]);
   }
-  refill($('slots'), c.slots.flatMap((max, level) => {
+  refillWhenNew($('slots'), [c.id, c.slots, c.slotsUsed], () => c.slots.flatMap((max, level) => {
     if (!max) return [];
     const left = max - c.slotsUsed[level];
     const circles = Array.from({ length: max }, (_, i) => {
       const full = i < left;
       const circle = make('button', {
         type: 'button', textContent: full ? '●' : '○',
-        onclick: () => save({ slotsUsed: c.slotsUsed.with(level, c.slotsUsed[level] + (full ? 1 : -1)) }),
+        onclick: () => {
+          const { slotsUsed } = game.characters[current];
+          save({ slotsUsed: slotsUsed.with(level, slotsUsed[level] + (full ? 1 : -1)) });
+        },
       });
       circle.dataset.key = `${level} ${i}`;
       circle.setAttribute('aria-label', full ? `Use a ${ORDINALS[level]} level slot` : `Get a ${ORDINALS[level]} level slot back`);
@@ -220,7 +232,16 @@ function drawSlots(c: Character) {
 function mark(button: HTMLElement, level: string, bonus: number, name: string) {
   button.dataset.level = level;
   button.querySelector('output')!.textContent = signed(bonus);
-  button.setAttribute('aria-label', `${name} ${signed(bonus)}, ${level === 'none' ? 'not proficient' : level}`);
+  button.querySelector('.circle')!.setAttribute('aria-label', `${name}: ${level === 'none' ? 'not proficient' : level}`);
+  canRoll(button.querySelector<HTMLElement>('.roll')!, bonus, name);
+}
+
+// dice.ts rolls when you click anything with a data-roll.
+function canRoll(button: HTMLElement, bonus: number, what: string) {
+  const c = game.characters[current];
+  button.dataset.roll = bonus ? `1d20${bonus < 0 ? '-' : '+'}${Math.abs(bonus)}` : '1d20';
+  button.dataset.label = `${c.name}: ${what}`;
+  button.setAttribute('aria-label', `Roll ${what} ${signed(bonus)}`);
 }
 
 // ---------- Saving changes ----------
@@ -251,7 +272,7 @@ sheet.addEventListener('input', (event) => {
 sheet.addEventListener('focusout', () => setTimeout(draw)); // show the saved value again
 
 sheet.addEventListener('click', (event) => {
-  const button = (event.target as Element).closest<HTMLElement>('.mark');
+  const button = (event.target as Element).closest<HTMLElement>('.circle')?.closest<HTMLElement>('.mark');
   if (!button) return;
   const c = game.characters[current];
   const without = <T>(list: T[], item: T) => list.filter((other) => other !== item);

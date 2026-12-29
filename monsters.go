@@ -210,6 +210,9 @@ func (t *Table) hurt(m Message, from *Player) {
 		t.changed = true
 		t.tell(m.Collection, id, object{"hp": *hp, "tempHp": *tempHP}, "")
 		t.updateHealth(id)
+		if amount != 0 {
+			t.logHurt(m.Collection, id, amount, from)
+		}
 	}
 }
 

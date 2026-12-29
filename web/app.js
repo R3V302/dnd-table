@@ -11,11 +11,17 @@
     element.append(...children);
     return element;
   }
-  function refill(list, items) {
+  function refill(list2, items) {
     const active = document.activeElement;
-    const key = active && list.contains(active) ? active.dataset.key : void 0;
-    list.replaceChildren(...items);
-    if (key) list.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+    const key = active && list2.contains(active) ? active.dataset.key : void 0;
+    list2.replaceChildren(...items);
+    if (key) list2.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
+  function refillWhenNew(list2, shows, build) {
+    const now = JSON.stringify(shows);
+    if (list2.dataset.shows === now) return;
+    list2.dataset.shows = now;
+    refill(list2, build());
   }
 
   // web/src/net.ts
@@ -31,6 +37,7 @@
     monsters: {},
     // always empty for players
     combat: null,
+    log: [],
     online: [],
     people: []
   };
@@ -91,12 +98,12 @@
         tell("whoAreYou", message);
         break;
       case "welcome": {
-        const { you, personId, dm, map, tokens, characters, monsters, combat } = message;
-        Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat });
+        const { you, personId, dm, map, tokens, characters, monsters, combat, log } = message;
+        Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log });
         login = { ...login, personId, name: "" };
         waiting.clear();
         tell("online");
-        for (const topic of ["map", "characters", "monsters", "tokens", "combat"]) tell(topic, message);
+        for (const topic of ["map", "characters", "monsters", "tokens", "combat", "log"]) tell(topic, message);
         break;
       }
       case "players":
@@ -107,6 +114,11 @@
       case "map":
         game.map = message.map;
         tell("map", message);
+        break;
+      case "log":
+        game.log.push(message.entry);
+        if (game.log.length > 200) game.log.shift();
+        tell("log", message);
         break;
       case "combat":
         game.combat = message.combat;
@@ -224,6 +236,44 @@
     };
   }
 
+  // web/src/attacks.ts
+  var DICE = /\d*d\d+(?:\s*[+\-−]\s*(?:\d*d\d+|\d+))*/gi;
+  var KINDS = /^(acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)$/i;
+  function findAttacks(text2) {
+    return text2.split("\n").flatMap((line2) => {
+      const damage = [...line2.matchAll(DICE)].map((match) => {
+        const after = line2.slice(match.index + match[0].length).match(/^\)?\s+([a-z]+)/i)?.[1] ?? "";
+        return { dice: match[0].replace(/\s/g, ""), kind: KINDS.test(after) ? after.toLowerCase() : "" };
+      });
+      const withoutDice = line2.replace(DICE, "");
+      const toHit = (withoutDice.match(/Attack Roll:\s*([+\-−]\d+)/i) ?? withoutDice.match(/(?:^|[\s,:(])([+\-−]\d+)\b/))?.[1] ?? null;
+      if (!damage.length && !toHit) return [];
+      const name = line2.match(/^\s*([^.:,;(\d+−]*[^.:,;(\d+−\s-])/)?.[1] ?? "Attack";
+      return [{ name, toHit, damage }];
+    });
+  }
+  function drawAttacks(box, text2, who, tokenId = "") {
+    const button = (key, label, dice, what) => {
+      const element = make("button", { type: "button", textContent: label });
+      Object.assign(element.dataset, { roll: dice, label: `${who}: ${what}`, token: tokenId, key });
+      element.setAttribute("aria-label", `Roll ${what}, ${dice}`);
+      return element;
+    };
+    refillWhenNew(box, [text2, who, tokenId], () => findAttacks(text2).map(({ name, toHit, damage }, row) => make(
+      "p",
+      {},
+      make("b", {}, name),
+      ...toHit ? [button(`${row} hit`, `${toHit} to hit`, `1d20${toHit}`, name)] : [],
+      ...damage.map(({ dice, kind }, i) => button(`${row} ${i}`, `${dice} ${kind}`.trim(), dice, kind ? `${name}, ${kind} damage` : `${name} damage`)),
+      ...toHit && damage.length ? [button(
+        `${row} crit`,
+        "Critical",
+        damage[0].dice.replace(/(\d*)d(\d+)/gi, (_, count2, sides) => `${(Number(count2) || 1) * 2}d${sides}`),
+        `${name}, critical damage`
+      )] : []
+    )));
+  }
+
   // web/src/sheet.ts
   var sheet = $("sheet");
   var current = "";
@@ -314,19 +364,23 @@
     ${Object.entries(ABILITIES).map(([key, name]) => `
       <div>
         <b>${name}</b>
-        <output data-mod="${key}"></output>
+        <button type="button" class="ability-roll" data-check="${key}"><output data-mod="${key}"></output></button>
         <input type="number" inputmode="numeric" data-field="${key}" min="1" max="30" aria-label="${name} score">
-        <button type="button" class="mark" data-save="${key}"><span>Save</span><output></output></button>
+        <div class="mark" data-save="${key}">
+          <button type="button" class="circle"></button>
+          <button type="button" class="roll"><span>Save</span><output></output></button>
+        </div>
       </div>`).join("")}
   </div>
 
   <h2>Skills</h2>
-  <p class="hint">Tap a skill once for proficiency, twice for expertise. Passive Perception <output data-show="passive"></output></p>
+  <p class="hint">Click a skill to roll it. Click its circle once for proficiency, twice for expertise. Passive Perception <output data-show="passive"></output></p>
   <div class="skills">
     ${Object.entries(SKILLS).map(([name, ability]) => `
-      <button type="button" class="mark" data-skill="${name}">
-        <span>${name} <small>${ABILITIES[ability].slice(0, 3)}</small></span><output></output>
-      </button>`).join("")}
+      <div class="mark" data-skill="${name}">
+        <button type="button" class="circle"></button>
+        <button type="button" class="roll"><span>${name} <small>${ABILITIES[ability].slice(0, 3)}</small></span><output></output></button>
+      </div>`).join("")}
   </div>
 
   <h2>Spell slots</h2>
@@ -338,7 +392,9 @@
     </div>
   </details>
 
-  ${Object.entries(LONG_TEXT).map(([key, label]) => `<label class="long">${label}<textarea data-field="${key}" rows="4"></textarea></label>`).join("")}
+  ${Object.entries(LONG_TEXT).map(([key, label]) => `<label class="long">${label}<textarea data-field="${key}" rows="4"
+      placeholder="${key === "attacks" ? "Shortsword +7, 1d6+4 piercing" : ""}"></textarea></label>
+    ${key === "attacks" ? '<div id="attack-rolls" class="attacks"></div>' : ""}`).join("")}
 
   <div class="sheet-end">
     <button type="button" id="put-on-map" class="primary">Put on the map</button>
@@ -358,13 +414,13 @@
     return `${name} (${game.people.find((person) => person.id === c.ownerId)?.name ?? "\u2026"})`;
   }
   function draw2() {
-    const list = Object.values(game.characters);
+    const list2 = Object.values(game.characters);
     if (!game.characters[current]) {
-      current = (list.find((item2) => item2.ownerId === game.personId) ?? list[0])?.id ?? "";
+      current = (list2.find((item2) => item2.ownerId === game.personId) ?? list2[0])?.id ?? "";
     }
     const c = game.characters[current];
-    picker.replaceChildren(...list.map((item2) => new Option(pickerLabel(item2), item2.id)));
-    picker.hidden = !list.length;
+    picker.replaceChildren(...list2.map((item2) => new Option(pickerLabel(item2), item2.id)));
+    picker.hidden = !list2.length;
     picker.value = current;
     $("no-character").hidden = !!c;
     sheet.hidden = !c;
@@ -383,8 +439,10 @@
       else if (input !== document.activeElement) input.value = String(value);
     }
     drawSlots(c);
+    drawAttacks($("attack-rolls"), c.attacks, c.name);
     for (const key of ABILITY_KEYS) {
       find(`[data-mod="${key}"]`).textContent = signed(modifier(c[key]));
+      canRoll(find(`[data-check="${key}"]`), modifier(c[key]), `${ABILITIES[key]} check`);
       const save2 = find(`[data-save="${key}"]`);
       mark(save2, c.saves.includes(key) ? "proficient" : "none", saveBonus(c, key), `${ABILITIES[key]} save`);
     }
@@ -408,7 +466,7 @@
     for (const input of sheet.querySelectorAll("[data-slot]")) {
       if (input !== document.activeElement) input.value = String(c.slots[Number(input.dataset.slot)]);
     }
-    refill($("slots"), c.slots.flatMap((max, level) => {
+    refillWhenNew($("slots"), [c.id, c.slots, c.slotsUsed], () => c.slots.flatMap((max, level) => {
       if (!max) return [];
       const left = max - c.slotsUsed[level];
       const circles = Array.from({ length: max }, (_, i) => {
@@ -416,7 +474,10 @@
         const circle = make("button", {
           type: "button",
           textContent: full ? "\u25CF" : "\u25CB",
-          onclick: () => save({ slotsUsed: c.slotsUsed.with(level, c.slotsUsed[level] + (full ? 1 : -1)) })
+          onclick: () => {
+            const { slotsUsed } = game.characters[current];
+            save({ slotsUsed: slotsUsed.with(level, slotsUsed[level] + (full ? 1 : -1)) });
+          }
         });
         circle.dataset.key = `${level} ${i}`;
         circle.setAttribute("aria-label", full ? `Use a ${ORDINALS[level]} level slot` : `Get a ${ORDINALS[level]} level slot back`);
@@ -428,7 +489,14 @@
   function mark(button, level, bonus, name) {
     button.dataset.level = level;
     button.querySelector("output").textContent = signed(bonus);
-    button.setAttribute("aria-label", `${name} ${signed(bonus)}, ${level === "none" ? "not proficient" : level}`);
+    button.querySelector(".circle").setAttribute("aria-label", `${name}: ${level === "none" ? "not proficient" : level}`);
+    canRoll(button.querySelector(".roll"), bonus, name);
+  }
+  function canRoll(button, bonus, what) {
+    const c = game.characters[current];
+    button.dataset.roll = bonus ? `1d20${bonus < 0 ? "-" : "+"}${Math.abs(bonus)}` : "1d20";
+    button.dataset.label = `${c.name}: ${what}`;
+    button.setAttribute("aria-label", `Roll ${what} ${signed(bonus)}`);
   }
   function save(fields2) {
     change({ type: "update", collection: "characters", id: current, fields: fields2 });
@@ -452,10 +520,10 @@
   });
   sheet.addEventListener("focusout", () => setTimeout(draw2));
   sheet.addEventListener("click", (event) => {
-    const button = event.target.closest(".mark");
+    const button = event.target.closest(".circle")?.closest(".mark");
     if (!button) return;
     const c = game.characters[current];
-    const without = (list, item2) => list.filter((other) => other !== item2);
+    const without = (list2, item2) => list2.filter((other) => other !== item2);
     const ability = button.dataset.save;
     const skill = button.dataset.skill;
     if (ability) {
@@ -591,9 +659,10 @@
   </div>
   <label>Status, such as poisoned<input data-field="status" maxlength="100"></label>
   <div class="abilities small">
-    ${ABILITIES2.map((key) => `<div><b>${key.toUpperCase()}</b><output data-mod="${key}"></output>
+    ${ABILITIES2.map((key) => `<div><b>${key.toUpperCase()}</b><button type="button" class="ability-roll" data-check="${key}"><output data-mod="${key}"></output></button>
       <input type="number" inputmode="numeric" data-field="${key}" min="1" max="30" aria-label="${key} score"></div>`).join("")}
   </div>
+  <div id="mob-attacks" class="attacks"></div>
   ${lines("actions", "Actions")}
   ${lines("traits", "Traits")}
   ${lines("notes", "Your notes")}
@@ -612,10 +681,17 @@
       if (input !== document.activeElement) input.value = String(monster[input.dataset.field]);
     }
     for (const key of ABILITIES2) {
-      sheet2.querySelector(`[data-mod="${key}"]`).textContent = signed2(modifier2(monster[key]));
+      const bonus = modifier2(monster[key]);
+      sheet2.querySelector(`[data-mod="${key}"]`).textContent = signed2(bonus);
+      const check = sheet2.querySelector(`[data-check="${key}"]`);
+      check.dataset.roll = bonus ? `1d20${bonus < 0 ? "-" : "+"}${Math.abs(bonus)}` : "1d20";
+      check.dataset.label = `${token?.name ?? monster.name}: ${key.toUpperCase()} check`;
+      check.dataset.token = token?.id ?? "";
+      check.setAttribute("aria-label", `Roll a ${key.toUpperCase()} check`);
     }
     sheet2.querySelector(".hp-change").hidden = !token;
     $("mob-save").hidden = !token;
+    drawAttacks($("mob-attacks"), monster.actions, token?.name ?? monster.name, token?.id);
   }
   sheet2.addEventListener("submit", (event) => event.preventDefault());
   sheet2.addEventListener("focusout", () => setTimeout(draw3));
@@ -806,7 +882,7 @@
     menu.hidden = true;
     if (hadFocus) cameFrom?.focus({ preventScroll: true });
   }
-  var item = (text, action, className = "") => make("button", { textContent: text, className, onclick: () => {
+  var item = (text2, action, className = "") => make("button", { textContent: text2, className, onclick: () => {
     closeMenu();
     action();
   } });
@@ -838,11 +914,11 @@
       if (game.combat) {
         const fighting = tokens.filter(inFight);
         const watching = tokens.filter((token) => !inFight(token));
-        const send = (type, list) => () => {
-          for (const { id } of list) change({ type, id });
+        const send2 = (type, list2) => () => {
+          for (const { id } of list2) change({ type, id });
         };
-        if (watching.length) items.push(item("Add to the fight", send("joinCombat", watching)));
-        if (fighting.length) items.push(item("Take out of the fight", send("leaveCombat", fighting)));
+        if (watching.length) items.push(item("Add to the fight", send2("joinCombat", watching)));
+        if (fighting.length) items.push(item("Take out of the fight", send2("leaveCombat", fighting)));
       }
       if (one && monsters.length) items.push(item("Save to my monsters", () => saveToList(one.monsterId)));
     }
@@ -991,10 +1067,10 @@
     }
     $("zoom-in").onclick = () => zoomButton(1.25);
     $("zoom-out").onclick = () => zoomButton(0.8);
-    let shown = false;
+    let shown2 = false;
     function showWholeMap(cols, rows) {
-      if (shown || !scroller.clientWidth) return;
-      shown = true;
+      if (shown2 || !scroller.clientWidth) return;
+      shown2 = true;
       const fits = Math.min((scroller.clientWidth - 40) / cols, (scroller.clientHeight - 40) / rows);
       exact = Math.floor(Math.max(26, Math.min(48, fits)));
       rules.setCell(exact);
@@ -1202,6 +1278,7 @@
     $("group-hide").hidden = !tokens.some((token) => !token.hidden);
   }
   var isSelected = (id) => selection.has(id);
+  var selectedTokens = () => [...selection];
   function selectOnly(ids) {
     selection.clear();
     for (const id of ids) selection.add(id);
@@ -1483,12 +1560,12 @@
     const entry = combat.order.find((item2) => item2.tokenId === combat.turnOf);
     const mine = !!token && canEditToken(token);
     const feet = token ? feetLeft(token) : null;
-    let text = `Round ${combat.round}. `;
-    if (!entry) text += "Waiting for the DM.";
-    else if (mine && !game.dm) text += `Your turn, ${entry.name}!`;
-    else text += `${entry.name}\u2019s turn.`;
-    if (entry && feet !== null) text += ` ${feet} ft of movement left.`;
-    $("turn-text").textContent = text;
+    let text2 = `Round ${combat.round}. `;
+    if (!entry) text2 += "Waiting for the DM.";
+    else if (mine && !game.dm) text2 += `Your turn, ${entry.name}!`;
+    else text2 += `${entry.name}\u2019s turn.`;
+    if (entry && feet !== null) text2 += ` ${feet} ft of movement left.`;
+    $("turn-text").textContent = text2;
     if (mine && !game.dm) document.title = "Your turn!";
     nextButton.hidden = !mine;
     nextButton.textContent = game.dm ? "Next turn" : "End my turn";
@@ -1537,6 +1614,159 @@
   nextButton.onclick = () => change({ type: "nextTurn", id: game.combat?.turnOf ?? "" });
   dashButton.onclick = () => change({ type: "dash", id: game.combat?.turnOf ?? "" });
   for (const topic of ["combat", "tokens", "characters"]) on(topic, draw4);
+
+  // web/src/dice.ts
+  var realBox = $("real-dice");
+  var secretBox = $("secret-rolls");
+  var text = $("roll-text");
+  var modes = document.querySelectorAll("[data-mode]");
+  var mode = "";
+  var isDice = (dice) => /^\d*d\d+([+-](\d*d\d+|\d+))*$/i.test(dice);
+  function roll(dice, name = "", token = "") {
+    dice = dice.replace(/\s/g, "").replace(/−/g, "-");
+    if (realBox.checked) return askRealDice(dice, name, token);
+    send(dice, name, token, null);
+  }
+  function send(dice, name, token, shown2) {
+    change({
+      type: "roll",
+      dice,
+      name,
+      id: token,
+      mode,
+      on: game.dm && secretBox.checked,
+      real: shown2 !== null,
+      value: shown2 ?? 0
+    });
+    if (/^1?d20([+-]\d+)?$/i.test(dice)) setMode("");
+  }
+  function setMode(next) {
+    mode = next;
+    for (const button of modes) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+  }
+  for (const button of modes) button.onclick = () => setMode(button.dataset.mode);
+  $("quick-dice").append(...[4, 6, 8, 10, 12, 20, 100].map((sides) => make("button", { textContent: `d${sides}`, onclick: () => roll(`1d${sides}`) })));
+  $("roll-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const dice = text.value.replace(/\s/g, "").replace(/−/g, "-");
+    $("roll-error").textContent = isDice(dice) ? "" : "Write dice like 2d6+3 or d20.";
+    if (isDice(dice)) roll(dice);
+  });
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-roll]");
+    if (button) roll(button.dataset.roll, button.dataset.label, button.dataset.token);
+  });
+  try {
+    realBox.checked = localStorage.getItem("real-dice") === "yes";
+  } catch {
+  }
+  realBox.onchange = () => {
+    try {
+      localStorage.setItem("real-dice", realBox.checked ? "yes" : "no");
+    } catch {
+    }
+  };
+  var dialog = $("real-dialog");
+  var shown = $("real-value");
+  var waitingFor = { dice: "", name: "", token: "" };
+  function askRealDice(dice, name, token) {
+    waitingFor = { dice, name, token };
+    const onlyDice = dice.replace(/([+-])\d+(?!\d*d)/gi, "");
+    $("real-title").textContent = name ? `${name}, ${dice}` : dice;
+    $("real-label").textContent = onlyDice === dice ? `What does your ${dice} show?` : `What does your ${onlyDice} show, without the bonus?`;
+    const groups = [...onlyDice.matchAll(/(\d*)d(\d+)/gi)].map((m) => [Number(m[1]) || 1, Number(m[2])]);
+    const simple = !onlyDice.includes("-");
+    shown.min = simple ? String(groups.reduce((sum, [count2]) => sum + count2, 0)) : "";
+    shown.max = simple ? String(groups.reduce((sum, [count2, sides]) => sum + count2 * sides, 0)) : "";
+    shown.value = "";
+    dialog.returnValue = "";
+    dialog.showModal();
+  }
+  $("real-cancel").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => {
+    if (dialog.returnValue !== "ok") return;
+    send(waitingFor.dice, waitingFor.name, waitingFor.token, Number(shown.value));
+  });
+  var list = $("log");
+  function describe2(entry) {
+    const details = [];
+    if (entry.dice) details.push(entry.dice);
+    if (entry.faces?.length && !entry.real) details.push(`rolled ${entry.faces.join(", ")}`);
+    if (entry.mode) details.push(entry.mode);
+    if (entry.real) details.push("real dice");
+    if (entry.secret) details.push("secret");
+    return details.join(", ");
+  }
+  function natural(entry) {
+    if (entry.natural === 20) return make("strong", { className: "natural-20", textContent: "Natural 20!" });
+    if (entry.natural === 1) return make("strong", { className: "natural-1", textContent: "Natural 1" });
+    return "";
+  }
+  function drawEntry2(entry) {
+    const time = new Date(entry.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const item2 = make("li");
+    item2.classList.toggle("secret", !!entry.secret);
+    if (entry.kind === "health") {
+      item2.append(make("span", { className: "log-text" }, entry.text, make("small", {}, time)));
+      return item2;
+    }
+    item2.append(
+      make(
+        "span",
+        { className: "log-text" },
+        entry.text || entry.who,
+        " ",
+        natural(entry),
+        make("small", {}, [entry.text ? entry.who : "", describe2(entry), time].filter(Boolean).join(", "))
+      ),
+      make("b", { textContent: String(entry.total) })
+    );
+    if (game.dm && entry.total > 0 && entry.dice && !/^1?d20\b/i.test(entry.dice)) {
+      const give = (label, amount) => make("button", {
+        textContent: label,
+        title: `Deal ${amount} damage to the selected tokens`,
+        onclick: () => hurtTokens(selectedTokens(), amount)
+      });
+      const buttons = make("div", { className: "log-damage" }, give("Damage", entry.total), give("Half", Math.floor(entry.total / 2)));
+      buttons.hidden = selectedTokens().length === 0;
+      item2.append(buttons);
+    }
+    return item2;
+  }
+  function drawLog() {
+    $("no-log").hidden = game.log.length > 0;
+    list.replaceChildren(...[...game.log].reverse().map(drawEntry2));
+  }
+  on("selection", () => {
+    placePopUps();
+    const none = selectedTokens().length === 0;
+    for (const buttons of list.querySelectorAll(".log-damage")) buttons.hidden = none;
+  });
+  on("log", (message) => {
+    if (message?.type !== "log") return drawLog();
+    $("no-log").hidden = true;
+    list.prepend(drawEntry2(message.entry));
+    while (list.children.length > 200) list.lastChild.remove();
+    popUp(message.entry);
+  });
+  function placePopUps() {
+    const map = $("scroller").getBoundingClientRect();
+    $("toasts").style.bottom = `${(map.height ? innerHeight - map.bottom : 0) + 14}px`;
+  }
+  function popUp(entry) {
+    if (list.offsetParent) return;
+    const toasts = $("toasts");
+    placePopUps();
+    const toast = entry.kind === "health" ? make("p", {}, entry.text) : make(
+      "p",
+      {},
+      make("b", { textContent: String(entry.total) }),
+      make("span", {}, entry.text || `${entry.who} rolled${entry.dice ? ` ${entry.dice}` : ""}`, " ", natural(entry))
+    );
+    toasts.append(toast);
+    while (toasts.children.length > 4) toasts.firstChild.remove();
+    setTimeout(() => toast.remove(), 7e3);
+  }
 
   // web/src/main.ts
   var codeForm = $("join-form");
