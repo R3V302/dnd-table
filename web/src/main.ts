@@ -12,6 +12,10 @@ import './maps';
 import './things';
 import './spells';
 import './conditions';
+import './learn';
+import './items';
+import './progress';
+import './watch';
 
 const codeForm = $<HTMLFormElement>('join-form');
 const codeInput = $<HTMLInputElement>('code');

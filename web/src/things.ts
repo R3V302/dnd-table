@@ -14,6 +14,9 @@ export const thingAt = (square: { x: number; y: number }) =>
 export const areaAt = (square: { x: number; y: number }) =>
   game.map.things.find((thing) => thing.kind === 'area' && thing.cells.includes(`${square.x},${square.y}`));
 
+// "Moonbeam: 2d10 radiant when you enter it, 8 rounds left"
+export const areaText = (area: Thing) => (area.about ? `${area.name}: ${area.about}` : area.name);
+
 const isNextTo = (token: Token, { x, y }: Thing) =>
   x >= token.x - 1 && x <= token.x + token.size && y >= token.y - 1 && y <= token.y + token.size;
 
@@ -72,7 +75,7 @@ function drawAreas() {
     // Its name goes at the top.
     const top = Math.min(...cells.map(([, y]) => y));
     const row = cells.filter(([, y]) => y === top).map(([x]) => x);
-    const label = make('span', { className: 'area-name', textContent: area.name });
+    const label = make('span', { className: 'area-name', textContent: area.name + (area.rounds > 0 && area.rounds <= 10 ? `, ${area.rounds} left` : ''), title: areaText(area) });
     label.style.setProperty('--x', String((Math.min(...row) + Math.max(...row) + 1) / 2));
     label.style.setProperty('--y', String(top));
     names.push(label);
@@ -93,6 +96,13 @@ function drawNearby() {
       button.dataset.key = `${token.id} ${thing.id}`;
       return button;
     }));
+  if (!game.dm) {
+    for (const area of game.map.things.filter((thing) => thing.kind === 'area' && thing.mine)) {
+      const button = make('button', { textContent: `End ${area.name}`, onclick: () => change({ type: 'endArea', id: area.id }) });
+      button.dataset.key = `end ${area.id}`;
+      buttons.push(button);
+    }
+  }
   refill($('nearby'), buttons.slice(0, 8));
   $('nearby').hidden = buttons.length === 0;
 }

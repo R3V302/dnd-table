@@ -100,6 +100,10 @@
       </section>
 
       <div id="casts" class="dm-only" hidden></div>
+      <div id="xp-bar-dm" class="dm-only" hidden>
+        <p id="xp-waiting"></p>
+        <button id="xp-open" class="primary">Share out the XP</button>
+      </div>
 
       <p id="in-the-dark" hidden>It’s dark. Put your character on the map to look around.</p>
 
@@ -172,6 +176,7 @@
         <button data-side-tab="party">Party</button>
         <button data-side-tab="dice">Dice</button>
         <button data-side-tab="monsters" class="dm-only">Monsters</button>
+        <button data-side-tab="watch" class="dm-only">DM log</button>
       </div>
 
       <section id="side-characters">
@@ -186,6 +191,19 @@
       <section id="side-party">
         <p id="no-party">No party yet. Characters show up here once a player has one.</p>
         <ul id="party-list" class="cards"></ul>
+        <div id="progress" class="dm-only">
+          <h2>Experience</h2>
+          <p id="no-slain">Monsters show up here when they reach 0 hit points.</p>
+          <ul id="slain" class="mobs"></ul>
+          <form id="xp-form">
+            <label>Extra XP, such as for a quest <input id="xp-extra" type="number" inputmode="numeric" min="-999999" max="999999" value="0" required></label>
+            <fieldset id="xp-party"><legend>Share between</legend></fieldset>
+            <button id="xp-give" class="primary"></button>
+          </form>
+          <h2>Starting level</h2>
+          <label>New characters start at level <input id="start-level" type="number" inputmode="numeric" min="1" max="20"></label>
+          <button id="level-all">Set everybody to this level</button>
+        </div>
       </section>
 
       <section id="side-dice">
@@ -207,6 +225,13 @@
         <h2>Log</h2>
         <p id="no-log">Nothing yet. Roll a die, or click a skill or attack on a sheet.</p>
         <ol id="log"></ol>
+      </section>
+
+      <section id="side-watch">
+        <p>What players change by hand on their sheets, and what they try at 0 hit points. Only you can see this.</p>
+        <label class="check"><input id="watch-flagged" type="checkbox"> Only what is worth a look</label>
+        <p id="no-watch">Nothing yet.</p>
+        <ol id="watch-list"></ol>
       </section>
 
       <section id="side-monsters">
@@ -262,35 +287,80 @@
     <div id="spell-choose">
       <p id="spell-caster"></p>
       <label>Search <input id="spell-search" type="search"></label>
+      <p id="spell-none" hidden>You haven’t chosen any spells yet. Do that on your sheet, under Spells.</p>
       <ul id="spell-list" class="mobs"></ul>
       <p class="legal">Spells from the SRD 5.2.1 by Wizards of the Coast LLC, <a href="https://creativecommons.org/licenses/by/4.0/legalcode">CC-BY-4.0</a>, available at <a href="https://www.dndbeyond.com/srd">dndbeyond.com/srd</a>.</p>
     </div>
     <form id="spell-form">
-      <label class="wide">Name <input name="name" maxlength="60" autocomplete="off"></label>
+      <label class="wide custom">Name <input name="name" maxlength="60" autocomplete="off"></label>
       <label class="wide">Spell slot <select name="slot"></select></label>
-      <p id="spell-no-slots" class="wide" hidden>You have no slots for this. You can set them on your sheet.</p>
-      <label>Shape <select name="shape">
+      <p id="spell-facts" class="wide"></p>
+      <p id="spell-no-slots" class="wide" hidden>You have no spell slots left for this.</p>
+      <label class="custom">Shape <select name="shape">
         <option value="circle">Circle</option><option value="cube">Cube</option><option value="cone">Cone</option>
-        <option value="line">Line</option><option value="around">Around the caster</option></select></label>
-      <label>Size (ft) <input name="size" type="number" inputmode="numeric" min="5" max="150" required></label>
-      <label>Width (ft) <input name="width" type="number" inputmode="numeric" min="5" max="60"></label>
-      <label>Range (ft) <input name="range" type="number" inputmode="numeric" min="0" max="1000"></label>
-      <label>Damage <input name="dice" placeholder="8d6" autocomplete="off" autocapitalize="none"></label>
-      <label>Kind <select name="kind">
+        <option value="line">Line</option><option value="around">Around the caster</option>
+        <option value="one">Chosen targets</option><option value="self">No target</option></select></label>
+      <label class="custom">Size (ft) <input name="size" type="number" inputmode="numeric" min="5" max="150" required></label>
+      <label class="custom">Width (ft) <input name="width" type="number" inputmode="numeric" min="5" max="60"></label>
+      <label class="custom">Range (ft) <input name="range" type="number" inputmode="numeric" min="0" max="1000"></label>
+      <label class="custom">Damage <input name="dice" placeholder="8d6" autocomplete="off" autocapitalize="none"></label>
+      <label class="custom">Kind <select name="kind">
         <option value="">Other</option><option>acid</option><option>bludgeoning</option><option>cold</option><option>fire</option>
         <option>force</option><option>lightning</option><option>necrotic</option><option>piercing</option><option>poison</option>
         <option>psychic</option><option>radiant</option><option>slashing</option><option>thunder</option></select></label>
-      <label>Saving throw <select name="save"></select></label>
-      <label>Save DC <input name="dc" type="number" inputmode="numeric" min="1" max="40"></label>
-      <label class="check wide"><input name="half" type="checkbox"> Half damage after a good save</label>
-      <label class="check wide"><input name="stays" type="checkbox"> Leave it on the map</label>
+      <label class="custom">Saving throw <select name="save"></select></label>
+      <label class="custom">Save DC <input name="dc" type="number" inputmode="numeric" min="1" max="40"></label>
+      <label class="check wide custom"><input name="half" type="checkbox"> Half damage after a good save</label>
+      <label class="check wide custom"><input name="stays" type="checkbox"> Stays on the map, and works on whoever enters it or ends a turn in it</label>
+      <label class="wide custom">Rounds it lasts, or 0 until you remove it <input name="rounds" type="number" inputmode="numeric" min="0" max="999" value="10"></label>
       <p id="spell-note" class="wide" role="alert"></p>
       <div class="sheet-end wide">
-        <button class="primary">Aim</button>
+        <button id="spell-aim" class="primary">Aim</button>
         <button type="button" id="spell-close">Cancel</button>
       </div>
       <p id="spell-text" class="wide"></p>
     </form>
+  </dialog>
+
+  <dialog id="learn-dialog">
+    <h2 id="learn-title"></h2>
+    <p id="learn-count"></p>
+    <div class="row">
+      <label>Search <input id="learn-search" type="search"></label>
+      <label>Level <select id="learn-level"></select></label>
+    </div>
+    <label class="check dm-only"><input id="learn-all" type="checkbox"> Also from other classes and levels</label>
+    <ul id="learn-list" class="mobs"></ul>
+    <button id="learn-done" class="primary">Done</button>
+  </dialog>
+
+  <dialog id="add-item-dialog">
+    <h2>Add to the inventory</h2>
+    <div class="row">
+      <label>Search or type a name <input id="item-search" type="search" maxlength="80"></label>
+      <label>How many <input id="item-count" type="number" inputmode="numeric" min="1" max="9999" value="1"></label>
+    </div>
+    <ul id="item-list" class="mobs"></ul>
+    <button id="item-own"></button>
+    <p id="item-added" role="status"></p>
+    <button id="item-done" class="primary">Done</button>
+    <p class="legal">Items from the SRD 5.2.1 by Wizards of the Coast LLC, <a href="https://creativecommons.org/licenses/by/4.0/legalcode">CC-BY-4.0</a>, available at <a href="https://www.dndbeyond.com/srd">dndbeyond.com/srd</a>.</p>
+  </dialog>
+
+  <dialog id="item-dialog">
+    <h2 id="item-title"></h2>
+    <p id="item-facts"></p>
+    <p id="item-note"></p>
+    <div id="item-uses"></div>
+    <label>How many you have <input id="item-have" type="number" inputmode="numeric" min="0" max="9999"></label>
+    <div class="row" id="item-give">
+      <label>Give one to <select id="item-to"></select></label>
+      <button id="item-give-go">Give</button>
+    </div>
+    <div class="sheet-end">
+      <button id="item-close" class="primary">Done</button>
+      <button id="item-remove">Throw away</button>
+    </div>
   </dialog>
 
   <dialog id="condition-dialog">

@@ -27,6 +27,15 @@ type Thing struct {
 	Cells  []string `json:"cells"`  // area: the squares it covers, left behind by a spell
 	Damage string   `json:"damage"` // such as "fire", for its colour
 
+	// An area that keeps working, see lasting.go.
+	Rounds int      `json:"rounds"`           // how long it still lasts, 0 for until somebody ends it
+	Caster string   `json:"caster"`           // the token that made it
+	Side   string   `json:"side,omitempty"`   // "party" or "monsters", whoever made it
+	Effect *Casting `json:"effect,omitempty"` // what it does to those inside
+	Hit    []string `json:"hit,omitempty"`    // the tokens it has hit this turn
+	About  string   `json:"about"`            // all of this in words, made for each player
+	Mine   bool     `json:"mine"`             // this player can end it
+
 	ToMap   string `json:"toMap"`   // stairs: the map they lead to
 	ToThing string `json:"toThing"` // and the stairs you come out of, or empty for its start
 }
@@ -77,10 +86,12 @@ func (t *Table) updateThing(m Message, from *Player) {
 		return
 	}
 	next := *thing
+	next.Effect, next.Hit = nil, nil // or this would write in the old ones
 	if json.Unmarshal(m.Fields, &next) != nil {
 		return
 	}
 	next.ID, next.Kind, next.X, next.Y, next.Cells = thing.ID, thing.Kind, thing.X, thing.Y, thing.Cells
+	next.Rounds, next.Caster, next.Side, next.Effect, next.Hit = thing.Rounds, thing.Caster, thing.Side, thing.Effect, thing.Hit
 	next.Name = shorten(next.Name, 40)
 	next.Radius = clamp(next.Radius, 5, 60)
 	if thing.Open && !next.Open && t.isTaken(thing.X, thing.Y, 1, "") {
@@ -166,6 +177,10 @@ func (t *Table) useThing(m Message, from *Player) {
 		return
 	}
 	if token != nil && (!t.canEditToken(from, token) || !token.isNextTo(thing.X, thing.Y)) {
+		return
+	}
+
+	if token != nil && t.isDown(from, t.room.Characters[token.CharacterID], "use the "+thing.Name) {
 		return
 	}
 

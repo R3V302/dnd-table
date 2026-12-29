@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"regexp"
 	"strconv"
@@ -63,6 +64,54 @@ func parseDice(text string) (Dice, error) {
 		return Dice{}, errBadDice
 	}
 	return d, nil
+}
+
+// parseAmount also takes a number without dice, such as the 70 of Heal.
+func parseAmount(text string) (Dice, error) {
+	if n, err := strconv.Atoi(strings.TrimSpace(text)); err == nil {
+		return Dice{bonus: clamp(n, 0, 9999)}, nil
+	}
+	return parseDice(text)
+}
+
+// plus adds other dice a number of times: 8d6 plus 2 times 1d6 is 10d6.
+func (d Dice) plus(other Dice, times int) Dice {
+	d.groups = append([]diceGroup{}, d.groups...)
+	d.bonus += other.bonus * times
+	for _, extra := range other.groups {
+		extra.count *= times
+		found := false
+		for i := range d.groups {
+			if d.groups[i].sides == extra.sides && d.groups[i].minus == extra.minus {
+				d.groups[i].count += extra.count
+				found = true
+				break
+			}
+		}
+		if !found && extra.count > 0 {
+			d.groups = append(d.groups, extra)
+		}
+	}
+	return d
+}
+
+func (d Dice) String() string {
+	var text strings.Builder
+	for i, group := range d.groups {
+		if group.minus {
+			text.WriteString("-")
+		} else if i > 0 {
+			text.WriteString("+")
+		}
+		fmt.Fprintf(&text, "%dd%d", group.count, group.sides)
+	}
+	switch {
+	case len(d.groups) == 0:
+		fmt.Fprintf(&text, "%d", d.bonus)
+	case d.bonus != 0:
+		fmt.Fprintf(&text, "%+d", d.bonus)
+	}
+	return text.String()
 }
 
 // atoi reads a number, and keeps it small enough to calculate with.

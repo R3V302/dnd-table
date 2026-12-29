@@ -18,7 +18,7 @@ function draw() {
   refill($('party-list'), party.map((c) => {
     const player = game.people.find((person) => person.id === c.ownerId)?.name ?? '';
     const token = Object.values(game.tokens).find((t) => t.characterId === c.id);
-    const about = [player, c.className && `${c.className} ${c.level}`].filter(Boolean).join(', ');
+    const about = [player, `${c.className || 'Level'} ${c.level}`, `${c.xp} XP`].filter(Boolean).join(', ');
 
     const open = make('button', { className: 'mob', onclick: () => openCharacter(c.id) },
       make('span', { className: 'mob-name' }, c.name || 'Unnamed', make('small', {}, about)));

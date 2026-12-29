@@ -56,6 +56,14 @@ type Character struct {
 	Slots     []int  `json:"slots"`     // spell slots of level 1 to 9
 	SlotsUsed []int  `json:"slotsUsed"` // how many of those are used
 
+	XP    int      `json:"xp"`
+	Known []string `json:"known"` // names from web/spells.json that it can cast
+	Items []Item   `json:"items"` // see items.go
+	Gold  int      `json:"gold"`
+
+	Silver int `json:"silver"`
+	Copper int `json:"copper"`
+
 	Attacks   string `json:"attacks"`
 	Spells    string `json:"spells"`
 	Equipment string `json:"equipment"`
@@ -102,6 +110,10 @@ type Room struct {
 	Characters map[string]*Character `json:"characters"`
 	Monsters   map[string]*Monster   `json:"monsters"`
 	Log        []Entry               `json:"log"`
+
+	StartLevel int      `json:"startLevel"` // for new characters
+	Slain      []Slain  `json:"slain"`      // monsters nobody got experience for yet
+	Watch      []Change `json:"watch"`      // what players changed by hand, see watch.go
 
 	Scenes map[string]*Scene `json:"scenes"`
 	Live   string            `json:"live"` // id of the scene where the players are
@@ -159,6 +171,16 @@ func (c *Character) tidy() {
 	c.Status = shorten(c.Status, 100)
 
 	c.Level = clamp(c.Level, 1, 20)
+	c.XP = clamp(c.XP, xpForLevel[c.Level-1], 999999)
+	for _, coins := range []*int{&c.Gold, &c.Silver, &c.Copper} {
+		*coins = clamp(*coins, 0, 999999)
+	}
+	if c.Known == nil {
+		c.Known = []string{}
+	}
+	if c.Items == nil {
+		c.Items = []Item{}
+	}
 	c.AC = clamp(c.AC, 0, 40)
 	c.HP = clamp(c.HP, 0, 999)
 	c.MaxHP = clamp(c.MaxHP, 1, 999)

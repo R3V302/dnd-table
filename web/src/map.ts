@@ -10,7 +10,8 @@ import { amountIn, describe, hurtTokens, numbersOf } from './health';
 import { startCamera } from './camera';
 import { aimAt, isAiming } from './spells';
 import { marks, openConditions } from './conditions';
-import { clickThing, thingAt } from './things';
+import { areaAt, areaText, clickThing, thingAt } from './things';
+import { toast } from './toast';
 import { FEET, canMoveNow, feetLeft, inFight, moveLimit, movesFreely, walkableFrom } from './movement';
 
 const board = $('board');
@@ -568,7 +569,10 @@ const camera = startCamera({
   onEmptyClick(event) {
     if (isAiming()) return aim(event, true);
     const thing = isOnBoard(event) && thingAt(squareAt(event));
-    if (thing) clickThing(thing); else selectOnly([]);
+    if (thing) return clickThing(thing);
+    selectOnly([]);
+    const area = isOnBoard(event) && areaAt(squareAt(event));
+    if (area) toast(areaText(area));
   },
   onBox(left, top, right, bottom) {
     // Only monsters, so you don't hide or move the player they surround. Shift

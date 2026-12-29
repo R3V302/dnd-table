@@ -11,7 +11,7 @@ import (
 // corner of a square, which is where the rules put the middle of an area. The
 // other shapes start at the caster and point at X and Y.
 type Aim struct {
-	Shape string `json:"shape"` // circle, cube, cone, line or around
+	Shape string `json:"shape"` // circle, cube, cone, line, around, one (chosen tokens) or self (nobody)
 	Size  int    `json:"size"`  // feet: radius, side or length
 	Width int    `json:"width"` // feet, for a line
 	Range int    `json:"range"` // feet, 0 when it starts at the caster
@@ -20,7 +20,7 @@ type Aim struct {
 }
 
 func (a *Aim) tidy(m Map) {
-	if !slices.Contains([]string{"circle", "cube", "cone", "line", "around"}, a.Shape) {
+	if !slices.Contains([]string{"circle", "cube", "cone", "line", "around", "one", "self"}, a.Shape) {
 		a.Shape = "circle"
 	}
 	a.Size = clamp(a.Size, 5, 150)
@@ -35,10 +35,13 @@ func (a Aim) fromCaster() bool {
 	return a.Shape == "cone" || a.Shape == "line" || a.Shape == "around" || (a.Shape == "cube" && a.Range == 0)
 }
 
+// hasCells: spells for one creature, or for nobody, don't cover any squares.
+func (a Aim) hasCells() bool { return a.Shape != "one" && a.Shape != "self" }
+
 // cells lists the squares in an area. A square counts when its middle is
 // inside, and when no wall is between it and where the area starts.
 func (g Ground) cells(a Aim, caster *Token) []step {
-	if a.fromCaster() && caster == nil {
+	if a.fromCaster() && caster == nil || !a.hasCells() {
 		return nil
 	}
 	size := float64(a.Size) / feetPerSquare
@@ -153,6 +156,26 @@ func (g Ground) reaches(a Aim, caster *Token) bool {
 	for _, s := range []step{{a.X - 1, a.Y - 1}, {a.X, a.Y - 1}, {a.X - 1, a.Y}, {a.X, a.Y}} {
 		if g.isOpen(s.x, s.y) && g.canSee(caster.X, caster.Y, s.x, s.y) {
 			return true
+		}
+	}
+	return false
+}
+
+// reachesToken says if a spell for one creature gets there. You can always reach
+// yourself.
+func (g Ground) reachesToken(a Aim, caster, target *Token) bool {
+	if caster == nil || caster == target {
+		return true
+	}
+	gap := func(a, aSize, b, bSize int) int { return max(0, b-(a+aSize-1), a-(b+bSize-1)) }
+	if max(gap(caster.X, caster.Size, target.X, target.Size), gap(caster.Y, caster.Size, target.Y, target.Size))*feetPerSquare > a.Range {
+		return false
+	}
+	for j := range target.Size {
+		for i := range target.Size {
+			if g.canSee(caster.X, caster.Y, target.X+i, target.Y+j) {
+				return true
+			}
 		}
 	}
 	return false

@@ -311,7 +311,7 @@ func (t *Table) mapFor(p *Player) object {
 	m := t.scene.Map
 	view := object{
 		"id": t.scene.ID, "cols": m.Cols, "rows": m.Rows, "floor": m.Floor, "image": m.Image,
-		"vision": m.Vision, "sight": nil, "start": nil, "things": append([]Thing{}, m.Things...),
+		"vision": m.Vision, "sight": nil, "start": nil, "things": t.describeAreas(p, m.Things),
 	}
 	if p.dm { // the DM sees all, plus what the party sees
 		view["start"] = m.Start
@@ -331,7 +331,7 @@ func (t *Table) mapFor(p *Player) object {
 	}
 	secretDoors := map[string]bool{}
 	things := []Thing{}
-	for _, thing := range m.Things {
+	for _, thing := range view["things"].([]Thing) {
 		if thing.Secret {
 			if m.blocks(thing) {
 				secretDoors[cellKey(thing.X, thing.Y)] = true
@@ -368,6 +368,7 @@ func (t *Table) mapFor(p *Player) object {
 // look must run after anything that can change what players see. It sends each
 // player their new view, and makes tokens appear and disappear.
 func (t *Table) look() {
+	t.moveAreas()
 	t.updateSights()
 	for _, p := range t.here() {
 		p.sendIfNew("map", object{"type": "map", "map": t.mapFor(p)})

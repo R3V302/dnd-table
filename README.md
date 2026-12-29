@@ -38,17 +38,48 @@ Open "Map settings" to make more maps and switch between them. Each map keeps it
 
 A character is only on one map at a time. Players never get the names of your maps.
 
-## Spells and other areas
+## Levels and experience
 
-"Cast a spell" has 67 spells from the free basic rules that cover an area. "Your own area" is for everything else, like a dragon's breath, a trap or a flask of oil.
+The DM chooses the starting level in the Party tab, and can set everybody to it at once. Players can't type in a level.
 
-1. Choose one. Everything can be changed, and the save DC is a guess from the sheet: the best of Intelligence, Wisdom and Charisma.
-2. Aim on the map. The squares inside turn red, and walls stop the area. Click to put it down, and click again to move it.
-3. Cast. This uses the spell slot and, in a fight, the action.
+A monster that reaches 0 hit points is worth experience, by its challenge rating. After the fight, a yellow bar shows the total. Take off monsters that don't count, add something extra for a quest, choose who shares, and give it. "Level up" then appears on the sheets of those who have enough. It adds the average hit points and the new spell slots. Without experience, just raise the level in the Party tab or on a sheet.
 
-The server rolls the damage once, and a saving throw for everybody inside. The DM gets a list with the damage for each of them, already adjusted for resistances, and can change it before dealing it. Players don't hear about monsters they can't see.
+## Spells
 
-"Leave it on the map" keeps the area as a coloured patch, such as fog or burning oil. It's a reminder and doesn't do anything by itself. The DM removes it by right-clicking it.
+The sheet knows the 12 classes. Fill in the class, and the spell slots follow. "Choose spells" shows the spells of your class and level, from the 339 in the free basic rules. Going over the number your class gives is possible, because some subclasses get more, but the DM sees it. The DM can give anybody any spell.
+
+Players cast only what is on their list, with a slot they still have. The server uses the numbers from the rules and the sheet, whatever the browser says.
+
+1. Choose the spell and the slot.
+2. Aim an area on the map, or click the tokens you choose. Walls and the range count.
+3. Cast. This uses the slot and, in a fight, the action.
+
+The server rolls attacks, damage and saving throws. The DM gets a list with the damage for everybody, already adjusted for resistances, and can change it before dealing it. Healing works at once. Players don't hear about monsters they can't see.
+
+"Your own area" is for everything else, like a dragon's breath, a trap or burning oil. The DM decides about its damage too.
+
+### Spells that stay
+
+Fireball is over at once. Moonbeam, Web and others stay on the map and work by themselves:
+
+- They hit whoever enters them, or starts or ends a turn inside, depending on the spell. The DM gets the damage to confirm, at most once per turn for each creature.
+- They get one round shorter on each turn of the caster, and disappear when the time is up. Outside a fight, they stay until somebody ends them.
+- They end when the caster stops concentrating, falls to 0 hit points or casts another spell to concentrate on.
+- An aura like Spirit Guardians moves along with the caster and spares friends.
+
+Click an area to read what it does. The DM ends it by right-clicking it, and the caster with the button below the map. Fog and difficult ground are only a reminder: they don't block sight or slow anybody down.
+
+## Inventory
+
+Add things from the basic rules, or type your own. Potions, flasks and scrolls have a button to use them, and are gone afterwards.
+
+- **Healing potions** take a bonus action in a fight. Click the potion's name to give it to somebody next to you, such as a friend who is down.
+- **Acid, alchemist's fire and holy water** are thrown at a token within 20 ft.
+- **Scrolls** cast their spell without a slot. Type "scroll of" and any spell.
+
+## The DM log
+
+At 0 hit points, a character can't move, cast, drink, rest or heal without help. The DM log shows who tried, and everything players change by hand on a sheet: hit points, slots, ability scores, coins and items, with the date and time. Lines with a red mark are worth a look. Players can't see it.
 
 ## Conditions
 
