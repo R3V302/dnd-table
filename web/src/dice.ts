@@ -68,10 +68,18 @@ realBox.onchange = () => {
 
 const dialog = $<HTMLDialogElement>('real-dialog');
 const shown = $<HTMLInputElement>('real-value');
-let waitingFor = { dice: '', name: '', token: '' };
+let answer: (shown: number | null) => void = () => {};
 
-function askRealDice(dice: string, name: string, token: string) {
-  waitingFor = { dice, name, token };
+export const usesRealDice = () => realBox.checked;
+
+async function askRealDice(dice: string, name: string, token: string) {
+  const shown = await amountOnRealDice(dice, name);
+  if (shown !== null) send(dice, name, token, shown);
+}
+
+
+// Ask what somebody's own dice show. It gives null when they cancel.
+export function amountOnRealDice(dice: string, name: string): Promise<number | null> {
   const onlyDice = dice.replace(/([+-])\d+(?!\d*d)/gi, '');
   $('real-title').textContent = name ? `${name}, ${dice}` : dice;
   $('real-label').textContent = onlyDice === dice
@@ -85,12 +93,10 @@ function askRealDice(dice: string, name: string, token: string) {
   shown.value = '';
   dialog.returnValue = '';
   dialog.showModal();
+  return new Promise((resolve) => { answer = resolve; });
 }
 $('real-cancel').onclick = () => dialog.close();
-dialog.addEventListener('close', () => {
-  if (dialog.returnValue !== 'ok') return;
-  send(waitingFor.dice, waitingFor.name, waitingFor.token, Number(shown.value));
-});
+dialog.addEventListener('close', () => answer(dialog.returnValue === 'ok' ? Number(shown.value) : null));
 
 // ---------- The log ----------
 

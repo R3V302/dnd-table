@@ -5,7 +5,8 @@ import { game, change, canEditToken } from './net';
 import { amountIn, describe, hurtTokens } from './health';
 import { inFight } from './movement';
 import { openCharacter } from './sheet';
-import { addThing, editThing, thingAt, updateThing } from './things';
+import { openConditions } from './conditions';
+import { addThing, areaAt, editThing, thingAt, updateThing } from './things';
 import type { Thing } from './types';
 import { openLibrary, openMonster, saveToList } from './monsters';
 
@@ -53,6 +54,7 @@ export function openTokenMenu(event: MouseEvent, ids: string[]) {
   if (character) items.push(item('Open sheet', () => openCharacter(character.id)));
   if (one && game.monsters[one.monsterId]) items.push(item('Open sheet', () => openMonster(one.monsterId)));
 
+  items.push(item('Conditions', () => openConditions(tokens.map(({ id }) => id))));
   if (game.dm) {
     const monsters = tokens.filter((token) => game.monsters[token.monsterId]).map((token) => token.id);
     if (monsters.length) items.push(item('Duplicate', () => change({ type: 'duplicate', ids: monsters })));
@@ -85,7 +87,7 @@ export function openTokenMenu(event: MouseEvent, ids: string[]) {
 }
 
 export function openMapMenu(event: MouseEvent, square: { x: number; y: number }) {
-  const thing = thingAt(square);
+  const thing = thingAt(square) ?? areaAt(square);
   if (thing) return openThingMenu(event, thing);
   open(event, 'This spot', [
     item('Add monsters here', () => openLibrary(square)),
@@ -98,6 +100,9 @@ export function openMapMenu(event: MouseEvent, square: { x: number; y: number })
 
 function openThingMenu(event: MouseEvent, thing: Thing) {
   const items: Node[] = [];
+  if (thing.kind === 'area') {
+    return open(event, thing.name, [item('Remove', () => change({ type: 'removeThing', id: thing.id }), 'danger')]);
+  }
   const toggle = (text: string, fields: Partial<Thing>) => items.push(item(text, () => updateThing(thing, fields)));
   if (thing.kind === 'door') {
     toggle(thing.open ? 'Close' : 'Open', { open: !thing.open });

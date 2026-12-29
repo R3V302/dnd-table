@@ -157,6 +157,13 @@ func (t *Table) codeFor(p *Player) string {
 	return ""
 }
 
+func (t *Table) castsFor(p *Player) []Cast {
+	if p.dm {
+		return append([]Cast{}, t.casts...)
+	}
+	return []Cast{}
+}
+
 func (t *Table) undoFor(p *Player) string {
 	if p.dm {
 		return t.undoLabel()
@@ -242,7 +249,7 @@ func (t *Table) welcome(p *Player) {
 		"map": t.mapFor(p), "tokens": tokens, "characters": characters, "monsters": monsters,
 		"combat": t.combatFor(p), "log": t.logFor(p),
 		"maps": t.mapsFor(p)["maps"], "live": t.room.Live,
-		"code": t.codeFor(p), "undo": t.undoFor(p),
+		"code": t.codeFor(p), "undo": t.undoFor(p), "casts": t.castsFor(p),
 	})
 }
 

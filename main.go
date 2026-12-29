@@ -24,7 +24,7 @@ import (
 
 // These files are packed into the program when it is built.
 //
-//go:embed web/index.html web/style.css web/app.js web/monsters.json web/*.woff2
+//go:embed web/index.html web/style.css web/app.js web/monsters.json web/spells.json web/*.woff2
 var packed embed.FS
 
 // version changes whenever the page does. Browsers that still have the old page

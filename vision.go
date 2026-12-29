@@ -336,6 +336,16 @@ func (t *Table) mapFor(p *Player) object {
 			if m.blocks(thing) {
 				secretDoors[cellKey(thing.X, thing.Y)] = true
 			}
+		} else if thing.Kind == "area" {
+			seen := []string{}
+			for _, cell := range thing.Cells {
+				if x, y, ok := parseCell(cell); ok && knows(x, y) {
+					seen = append(seen, cell)
+				}
+			}
+			if thing.Cells = seen; len(seen) > 0 {
+				things = append(things, thing)
+			}
 		} else if knows(thing.X, thing.Y) {
 			// Where it leads and whether it's locked, you find out by trying.
 			thing.ToMap, thing.ToThing, thing.Locked = "", "", false

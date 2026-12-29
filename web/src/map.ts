@@ -8,6 +8,8 @@ import { openMonster } from './monsters';
 import { openMapMenu, openTokenMenu } from './menu';
 import { amountIn, describe, hurtTokens, numbersOf } from './health';
 import { startCamera } from './camera';
+import { aimAt, isAiming } from './spells';
+import { marks, openConditions } from './conditions';
 import { clickThing, thingAt } from './things';
 import { FEET, canMoveNow, feetLeft, inFight, moveLimit, movesFreely, walkableFrom } from './movement';
 
@@ -174,14 +176,15 @@ function drawTokens() {
       el = document.createElement('button');
       el.className = 'token';
       el.dataset.id = token.id;
-      el.append(document.createElement('span'), document.createElement('small'), document.createElement('i'));
+      el.append(document.createElement('span'), document.createElement('small'), document.createElement('i'), document.createElement('em'));
       layer.append(el);
     }
     const character = game.characters[token.characterId];
     const name = character?.name || token.name;
-    const [face, label, hp] = [...el.children] as HTMLElement[];
+    const [face, label, hp, mark] = [...el.children] as HTMLElement[];
     face.textContent = initials(name);
     label.textContent = name;
+    mark.textContent = marks(token);
     // Those who may know the numbers get a bar. Players get a word and a mark.
     const numbers = numbersOf(token);
     hp.hidden = !numbers;
@@ -190,6 +193,7 @@ function drawTokens() {
     el.dataset.health = numbers ? '' : token.health;
     el.setAttribute('aria-label', name
       + (describe(token) ? `, ${describe(token)}` : '')
+      + token.conditions.map((condition) => `, ${condition}`).join('')
       + (token.hidden ? ', hidden from players' : ''));
     el.classList.toggle('ghost', token.hidden);
     el.classList.toggle('mine', !game.dm && canEditToken(token));
@@ -231,6 +235,8 @@ function drawDarkHint() {
     || Object.values(game.tokens).some(canEditToken);
 }
 
+export const centreOnToken = (token: Token) => camera.centreOn(token.x, token.y);
+
 // Used by the turn bar.
 export function showToken(id: string) {
   document.body.dataset.view = 'map';
@@ -252,7 +258,8 @@ function drawTokenBar() {
   const mine = !!token && canEditToken(token);
   $('token-bar').hidden = !token;
   if (!token) return;
-  $('token-info').textContent = `${character?.name || token.name}: ${describe(token)}`;
+  $('token-info').textContent = `${character?.name || token.name}: ${[describe(token), ...token.conditions].filter(Boolean).join(', ')}`;
+  $('token-conditions').hidden = !mine;
   $('token-hp').hidden = !mine || !numbersOf(token);
   // A player's character takes its name from the sheet. For everything else,
   // this is the name that players see.
@@ -358,7 +365,7 @@ function squareAt(event: { clientX: number; clientY: number }) {
 
 layer.addEventListener('pointerdown', (event) => {
   const el = tokenAt(event);
-  if (!el || tool !== 'move' || event.button !== 0 || isAdding(event)) return;
+  if (!el || tool !== 'move' || event.button !== 0 || isAdding(event) || isAiming()) return;
   const token = game.tokens[el.dataset.id!];
   const group = game.dm && selection.size > 1 && selection.has(token.id) ? [...selection] : [token.id];
   if (group.length === 1 && !canMoveNow(token)) return; // the click below still selects it
@@ -442,6 +449,7 @@ layer.addEventListener('click', (event) => {
   const wasDrag = justDragged;
   justDragged = false;
   if (!el || tool !== 'move' || wasDrag) return;
+  if (isAiming()) return aim(event, true);
   const id = el.dataset.id!;
   if (!isAdding(event)) return selectOnly([id]);
   if (selection.has(id)) selection.delete(id); else selection.add(id);
@@ -490,6 +498,23 @@ function isOnBoard({ clientX, clientY }: MouseEvent) {
   const box = board.getBoundingClientRect();
   return clientX >= box.left && clientX < box.right && clientY >= box.top && clientY < box.bottom;
 }
+
+// ---------- Aiming a spell ----------
+
+// Where the pointer is, in squares but not rounded.
+function aim(event: MouseEvent, clicked: boolean) {
+  const box = board.getBoundingClientRect();
+  const within = (value: number, most: number) => Math.max(0, Math.min(most, value));
+  aimAt(within((event.clientX - box.left) / cell, game.map.cols - 0.01),
+    within((event.clientY - box.top) / cell, game.map.rows - 0.01), clicked);
+}
+board.addEventListener('pointermove', (event) => {
+  if (isAiming() && event.pointerType === 'mouse' && !event.buttons) aim(event, false);
+});
+// Fingers don't go through the camera, which handles the mouse.
+board.addEventListener('click', (event) => {
+  if (isAiming() && (event as PointerEvent).pointerType !== 'mouse' && !tokenAt(event)) aim(event, true);
+});
 
 // ---------- Digging rooms ----------
 
@@ -541,6 +566,7 @@ const camera = startCamera({
   canPan: (event) => tool === 'move' && !tokenAt(event),
   canBoxSelect: isAdding,
   onEmptyClick(event) {
+    if (isAiming()) return aim(event, true);
     const thing = isOnBoard(event) && thingAt(squareAt(event));
     if (thing) clickThing(thing); else selectOnly([]);
   },
@@ -615,6 +641,7 @@ $('open-sheet').onclick = () => {
   if (game.monsters[token.monsterId]) openMonster(token.monsterId);
   else openCharacter(token.characterId);
 };
+$('token-conditions').onclick = () => openConditions([...selection]);
 const amountBox = $<HTMLInputElement>('token-amount');
 $('token-damage').onclick = () => hurtTokens(selection, amountIn(amountBox));
 $('token-heal').onclick = () => hurtTokens(selection, -amountIn(amountBox));
