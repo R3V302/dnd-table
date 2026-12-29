@@ -145,6 +145,13 @@ func (t *Table) showNew(tokenIDs []string, from *Player) {
 	if len(tokenIDs) == 0 {
 		return
 	}
+	t.canUndo(from, "add monsters", func() {
+		for _, id := range tokenIDs {
+			if t.scene.Tokens[id] != nil {
+				t.removeToken(id)
+			}
+		}
+	})
 	t.changed = true
 	for _, id := range tokenIDs {
 		t.tell("monsters", t.scene.Tokens[id].MonsterID, nil, from.id)
@@ -200,6 +207,7 @@ func (t *Table) hurt(m Message, from *Player) {
 			return
 		}
 
+		oldHP, oldTemp := *hp, *tempHP
 		if amount >= 0 {
 			soaked := min(*tempHP, amount) // temporary hit points go first
 			*tempHP -= soaked
@@ -210,6 +218,17 @@ func (t *Table) hurt(m Message, from *Player) {
 		t.changed = true
 		t.tell(m.Collection, id, object{"hp": *hp, "tempHp": *tempHP}, "")
 		t.updateHealth(id)
+		// Give back the difference, because more may have happened since.
+		backHP, backTemp := oldHP-*hp, oldTemp-*tempHP
+		collection := m.Collection
+		t.canUndo(from, "damage or healing", func() {
+			if collection == "monsters" && t.room.Monsters[id] == nil || collection == "characters" && t.room.Characters[id] == nil {
+				return
+			}
+			*hp, *tempHP = max(0, *hp+backHP), max(0, *tempHP+backTemp)
+			t.tell(collection, id, object{"hp": *hp, "tempHp": *tempHP}, "")
+			t.updateHealth(id)
+		})
 		if amount != 0 {
 			t.logHurt(m.Collection, id, amount, from)
 		}

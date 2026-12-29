@@ -130,6 +130,8 @@ summary::-webkit-details-marker { display: none; }
 #start { position: absolute; width: var(--cell); height: var(--cell); display: grid; place-items: center; pointer-events: none;
   border: 2px dashed #b3362b; color: #b3362b; font-size: calc(var(--cell) * .32); font-weight: 700; }
 
+#player-code { font-size: 24px; font-weight: 700; user-select: all; }
+
 /* Turns */
 #turns { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 8px 14px; background: var(--paper); border-bottom: 1.5px solid var(--deep); }
 #turn-text { font-size: 20px; font-weight: 700; }

@@ -38,6 +38,16 @@ Open "Map settings" to make more maps and switch between them. Each map keeps it
 
 A character is only on one map at a time. Players never get the names of your maps.
 
+## Undo (DM)
+
+The Undo button, or Ctrl+Z, takes back your last changes one by one: moving, removing, damage, digging, adding monsters, ending a fight, and deleting a character or a whole map. It only touches what you changed, so what the players did in the meantime stays. The list is empty again after a restart.
+
+## Codes and backups
+
+The codes stay the same when the server restarts. You find them in three places: in the terminal, in `data/codes.txt`, and for the player code also under Map settings, where you can make a new one.
+
+Every day, the game is copied to `data/backups`, and the last 14 days are kept.
+
 ## Dice
 
 Everybody rolls from the Dice tab, or by clicking a skill, a save, an ability or an attack on their sheet. Write attacks like `Shortsword +7, 1d6+4 piercing`, one per line, and they get buttons. Monster sheets have them already.
@@ -119,6 +129,7 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | --- | --- |
 | `table.go` | Every change to the game. Start reading here, at `handle()`. |
 | `access.go` | Who may see and change what |
+| `undo.go` | Taking back what the DM did |
 | `scenes.go` | Several maps, and which one everybody sees |
 | `vision.go` | What each player can see |
 | `combat.go` | Turns, and how far a character can walk |

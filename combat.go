@@ -113,6 +113,11 @@ func (t *Table) combatMessage(m Message, from *Player) {
 		switch m.Type {
 		case "endCombat":
 			if from.dm {
+				t.canUndo(from, "end combat", func() {
+					if t.scene.Combat == nil {
+						t.scene.Combat = c
+					}
+				})
 				t.scene.Combat = nil
 			}
 		case "nextTurn":
@@ -326,7 +331,7 @@ func (t *Table) walk(token *Token, toX, toY int, from *Player, free bool) bool {
 // moveGroup moves several tokens the same way. In a fight, each one goes as far
 // as its own movement allows, and stops at the free square nearest to where it
 // was sent.
-func (t *Table) moveGroup(m Message) {
+func (t *Table) moveGroup(m Message, from *Player) {
 	dx, dy := clamp(m.X, -80, 80), clamp(m.Y, -80, 80)
 	var tokens []*Token
 	for _, id := range m.IDs {
@@ -341,6 +346,7 @@ func (t *Table) moveGroup(m Message) {
 
 	ground := newGround(t.scene.Map)
 	for _, token := range tokens {
+		t.undoMove(token, from)
 		wantX, wantY := token.X+dx, token.Y+dy
 		entry := t.turnEntry(token.ID)
 		if entry == nil || m.On {

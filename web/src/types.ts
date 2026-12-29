@@ -145,7 +145,7 @@ export type ClientMessage =
   | { type: 'resizeMap'; cols: number; rows: number }
   | { type: 'removeImage' }
   | { type: 'setVision'; on: boolean }
-  | { type: 'forgetExplored' }
+  | { type: 'forgetExplored' | 'undo' | 'newCode' }
   | { type: 'addMap'; name: string }
   | { type: 'renameMap'; id: string; name: string }
   | { type: 'viewMap' | 'deleteMap'; id: string }
@@ -169,7 +169,9 @@ export type ServerMessage =
   | { type: 'welcome'; version: string; you: string; personId: string; dm: boolean; map: GameMap;
       tokens: Record<string, Token>; characters: Record<string, Character>;
       monsters: Record<string, Monster>; combat: Combat | null; log: LogEntry[];
-      maps: MapName[]; live: string }
+      maps: MapName[]; live: string; code: string; undo: string }
+  | { type: 'undo'; label: string }
+  | { type: 'code'; code: string }
   | { type: 'maps'; maps: MapName[]; live: string }
   | { type: 'log'; entry: LogEntry }
   | { type: 'combat'; combat: Combat | null }

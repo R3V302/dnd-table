@@ -107,8 +107,8 @@ func main() {
 		server.Close()
 	}()
 
-	fmt.Printf("\n  Your table:  http://localhost:%s\n  Player code: %s\n  DM code:     %s  (keep this one to yourself)\n\n",
-		port, table.room.Code, table.room.DMCode)
+	fmt.Printf("\n  Your table:  http://localhost:%s\n  Player code: %s\n  DM code:     %s  (keep this one to yourself)\n  They stay the same after a restart, and are also in %s\n\n",
+		port, table.room.Code, table.room.DMCode, table.codesFile())
 	if err := server.ListenAndServe(); err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
@@ -166,9 +166,7 @@ func (t *Table) receiveImage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The server could not save that picture.", http.StatusInternalServerError)
 		return
 	}
-	if old := scene.Map.Image; old != nil {
-		os.Remove(t.imageFile(old.ID))
-	}
+	t.undoMap("change the picture", &Player{dm: true})
 	scene.Map.Image = image
 	t.scene.Map.Explored = nil
 	t.mapChanged()
