@@ -34,29 +34,32 @@ sudo systemctl enable dnd-table
 
 It should end with `active`.
 
-**4. Set up Nginx.** On the server, look at which certificate your other site uses:
+**4. Get a certificate.** In the Cloudflare dashboard, open `r3v.rocks`, go to SSL/TLS, then Origin Server, and choose Create Certificate. Keep the suggested names, which include `*.r3v.rocks`. Cloudflare then shows a certificate and a private key. It shows the key only once, so keep the page open until both are saved.
+
+On the server, paste the certificate into the first file and the private key into the second:
 
 ```
-sudo grep -rn "ssl_certificate" /etc/nginx/
+sudo mkdir -p /etc/ssl/dnd-table
+sudo nano /etc/ssl/dnd-table/cert.pem
+sudo nano /etc/ssl/dnd-table/key.pem
+sudo chmod 600 /etc/ssl/dnd-table/key.pem
 ```
 
-Put those two lines in `nginx.conf` in place of the ones marked CHANGE THESE. Check that the certificate covers the new name:
+Never put the private key in this repo or in a chat.
+
+Also check the encryption mode on the SSL/TLS overview page. It must be Full or Full (strict). With Flexible, visitors would be sent in circles. This setting is shared with your other sites, so make sure they have a certificate before you change it.
+
+**5. Set up Nginx.** On the server:
 
 ```
-sudo openssl x509 -in /path/to/certificate.pem -noout -ext subjectAltName
-```
-
-It must list `*.r3v.rocks` or `dnd.r3v.rocks`. Then:
-
-```
-sudo mv nginx.conf /etc/nginx/sites-available/dnd.r3v.rocks
-sudo ln -s /etc/nginx/sites-available/dnd.r3v.rocks /etc/nginx/sites-enabled/
+sudo mv nginx.conf /etc/nginx/sites-available/dnd.r3v.rocks.conf
+sudo ln -s /etc/nginx/sites-available/dnd.r3v.rocks.conf /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
 `nginx -t` checks the settings. If it finds a mistake, nothing is reloaded and your other sites keep running.
 
-**5. Add the name in Cloudflare.** Under DNS, add a record for `dnd` that points to the same place as `r3v.rocks`, with the proxy on.
+**6. Add the name in Cloudflare.** Under DNS, add a record for `dnd` that points to the same place as `r3v.rocks`, with the proxy on.
 
 ## Your room codes
 
@@ -103,6 +106,7 @@ sudo tar czf ~/dnd-$(date +%F).tar.gz -C /var/lib dnd-table
 | What you see | Where to look |
 | --- | --- |
 | Error 502 | The table isn't running: `sudo journalctl -u dnd-table -n 30` |
+| Too many redirects | The encryption mode in Cloudflare is Flexible, see step 4 |
 | Error 526 or 525 | The certificate doesn't fit the name, see step 4 |
 | "Connection lost" that never goes away | The `/ws` part of the Nginx settings |
 | Your other website instead of the table | The link in `sites-enabled`, or `server_name` |
