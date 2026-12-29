@@ -138,6 +138,7 @@ func (t *Table) undoMap(label string, from *Player) {
 	before := t.scene.Map
 	before.Floor = slices.Clone(before.Floor)
 	before.Explored = slices.Clone(before.Explored)
+	before.Things = slices.Clone(before.Things)
 	places := map[string][2]int{}
 	for id, token := range t.scene.Tokens {
 		places[id] = [2]int{token.X, token.Y}

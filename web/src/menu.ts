@@ -5,6 +5,8 @@ import { game, change, canEditToken } from './net';
 import { amountIn, describe, hurtTokens } from './health';
 import { inFight } from './movement';
 import { openCharacter } from './sheet';
+import { addThing, editThing, thingAt, updateThing } from './things';
+import type { Thing } from './types';
 import { openLibrary, openMonster, saveToList } from './monsters';
 
 const menu = $('menu');
@@ -75,7 +77,7 @@ export function openTokenMenu(event: MouseEvent, ids: string[]) {
   const what = one?.characterId ? 'Remove from map' : 'Delete';
   // Players can't leave the map in the middle of a fight.
   if (game.dm || !tokens.some(inFight)) items.push(item(what, () => {
-    if (!confirm(`${what === 'Delete' ? 'Delete' : 'Remove'} ${title}? This can't be undone.`)) return;
+    if (!confirm(`${what === 'Delete' ? 'Delete' : 'Remove'} ${title}?`)) return;
     for (const { id } of tokens) change({ type: 'remove', collection: 'tokens', id });
   }, 'danger'));
 
@@ -83,10 +85,33 @@ export function openTokenMenu(event: MouseEvent, ids: string[]) {
 }
 
 export function openMapMenu(event: MouseEvent, square: { x: number; y: number }) {
+  const thing = thingAt(square);
+  if (thing) return openThingMenu(event, thing);
   open(event, 'This spot', [
     item('Add monsters here', () => openLibrary(square)),
+    item('Add a door', () => addThing('door', square)),
+    item('Add stairs or a portal', () => addThing('stairs', square)),
+    item('Add a light', () => addThing('light', square)),
     item('The party starts here', () => change({ type: 'setStart', ...square })),
   ]);
+}
+
+function openThingMenu(event: MouseEvent, thing: Thing) {
+  const items: Node[] = [];
+  const toggle = (text: string, fields: Partial<Thing>) => items.push(item(text, () => updateThing(thing, fields)));
+  if (thing.kind === 'door') {
+    toggle(thing.open ? 'Close' : 'Open', { open: !thing.open });
+    toggle(thing.locked ? 'Unlock' : 'Lock', { locked: !thing.locked });
+  } else if (thing.kind === 'light') {
+    toggle(thing.lit ? 'Put out' : 'Light', { lit: !thing.lit });
+  } else {
+    toggle(thing.locked ? 'Let players through' : 'Stop players going through', { locked: !thing.locked });
+  }
+  toggle(thing.secret ? 'Show to players' : 'Make it secret', { secret: !thing.secret });
+  items.push(item(thing.kind === 'stairs' ? 'Name and where it leads' : 'Settings', () => editThing(thing)));
+  items.push(item('Remove', () => change({ type: 'removeThing', id: thing.id }), 'danger'));
+  const to = game.maps.find(({ id }) => id === thing.toMap)?.name;
+  open(event, thing.kind === 'stairs' ? `${thing.name}: ${to ? `leads to “${to}”` : 'leads nowhere yet'}` : thing.name, items);
 }
 
 menu.addEventListener('keydown', (event) => {

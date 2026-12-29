@@ -197,7 +197,11 @@ func (t *Table) sitDown(p *Player) {
 	defer t.mu.Unlock()
 
 	t.players = append(t.players, p)
-	t.enter(p, t.sceneOf(p))
+	home := t.sceneOf(p)
+	if !p.dm {
+		home = t.homeOf(p.personID, "")
+	}
+	t.enter(p, home)
 	t.sendPlayers()
 }
 

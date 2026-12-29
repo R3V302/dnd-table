@@ -73,6 +73,23 @@ export interface Person {
   name: string;
 }
 
+// A door, stairs or a light. Players don't get secret things, and can't see
+// where stairs lead or what is locked.
+export interface Thing {
+  id: string;
+  kind: 'door' | 'stairs' | 'light';
+  x: number;
+  y: number;
+  name: string;
+  secret: boolean;
+  locked: boolean;
+  open: boolean;   // door
+  lit: boolean;    // light
+  radius: number;  // feet of bright light
+  toMap: string;   // stairs
+  toThing: string;
+}
+
 export interface GameMap {
   id: string;
   cols: number;
@@ -84,11 +101,14 @@ export interface GameMap {
   // is off. 0 = never seen, 1 = remembered, 2 = dimly, 3 = clearly.
   sight: string[] | null;
   start: { x: number; y: number } | null; // where the party arrives, only for the DM
+  things: Thing[];
 }
 
 export interface MapName {
   id: string;
   name: string;
+  party: string[]; // names of the players' characters there
+  stairs: { id: string; name: string }[];
 }
 
 export interface TurnEntry {
@@ -98,6 +118,9 @@ export interface TurnEntry {
   canEdit: boolean;
   moved: number;  // feet walked this round
   dashed: number; // extra feet from dashing this round
+  usedAction: boolean; // spent this turn
+  usedBonus: boolean;
+  usedFree: boolean;   // the free interaction with an object
 }
 
 // One line in the log.
@@ -148,12 +171,17 @@ export type ClientMessage =
   | { type: 'forgetExplored' | 'undo' | 'newCode' }
   | { type: 'addMap'; name: string }
   | { type: 'renameMap'; id: string; name: string }
-  | { type: 'viewMap' | 'deleteMap'; id: string }
-  | { type: 'showMap'; id: string; on: boolean } // on brings the party along
+  | { type: 'viewMap' | 'showMap' | 'deleteMap'; id: string }
   | { type: 'setStart'; x: number; y: number }
   | { type: 'startCombat' }
   | { type: 'endCombat' }
-  | { type: 'nextTurn' | 'dash' | 'joinCombat' | 'leaveCombat'; id: string }
+  | { type: 'addThing'; kind: Thing['kind']; x: number; y: number }
+  | { type: 'updateThing'; id: string; fields: Partial<Thing> }
+  | { type: 'removeThing'; id: string }
+  | { type: 'useThing'; id: string; token: string; with: '' | 'action' | 'bonus' }
+  | { type: 'spend'; id: string; with: 'free' | 'action' | 'bonus'; on: boolean }
+  | { type: 'dash'; id: string; with: 'action' | 'bonus' }
+  | { type: 'nextTurn' | 'joinCombat' | 'leaveCombat'; id: string }
   | { type: 'hurt'; collection: 'characters' | 'monsters'; ids: string[]; value: number }
   | { type: 'deploy'; fields: Partial<Monster>; x: number; y: number; count: number; on: boolean }
   | { type: 'duplicate'; ids: string[] }
@@ -170,6 +198,7 @@ export type ServerMessage =
       tokens: Record<string, Token>; characters: Record<string, Character>;
       monsters: Record<string, Monster>; combat: Combat | null; log: LogEntry[];
       maps: MapName[]; live: string; code: string; undo: string }
+  | { type: 'note'; text: string }
   | { type: 'undo'; label: string }
   | { type: 'code'; code: string }
   | { type: 'maps'; maps: MapName[]; live: string }

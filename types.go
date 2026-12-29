@@ -72,6 +72,8 @@ type Map struct {
 	Explored []string `json:"explored"` // squares the party has seen
 
 	Start *Spot `json:"start"` // where the party arrives, nil for the first room
+
+	Things []Thing `json:"things"` // doors, stairs and lights
 }
 
 type Spot struct {

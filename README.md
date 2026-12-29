@@ -33,10 +33,20 @@ To try both at once, open the second one in a private window. Your game is saved
 Open "Map settings" to make more maps and switch between them. Each map keeps its own monsters, fight, picture and explored rooms.
 
 - **Click a map** to look at it yourself. The players stay where they are and don't notice, so you can prepare the next room during the game. A yellow bar reminds you that you're somewhere else.
-- **Take players** moves everybody to that map. With "Bring the party along" their characters come too. Without it, they stay behind, and players can put themselves on the new map.
+- **Take everybody** brings the whole party to that map, wherever they are.
 - **Right-click a square** and choose "The party starts here" to say where they arrive. Otherwise it's the first room.
 
 A character is only on one map at a time. Players never get the names of your maps.
+
+## Doors, stairs and lights
+
+The DM adds them by right-clicking a square, and right-clicks them again for more. Players use them when they stand next to them, by clicking them or with the buttons below the map.
+
+- **Doors** block sight and walking while they're closed. Players find out that a door is locked by trying it. A secret door looks like rock until the DM shows it.
+- **Stairs and portals** take one character at a time, for 5 ft of movement. Each player's screen follows their own character, so whoever goes first sees first what is on the other side. "Stop players going through" holds the others back, for example during an ambush. Stairs lead to a map's starting point, or to other stairs.
+- **Lights** light up the dark for everybody who can see them.
+
+In a fight, using one thing per turn is free. A second one takes your action, or a bonus action for characters who can do that. The turn bar shows what you have left. Dashing and doors are ticked off for you, and you click the rest yourself.
 
 ## Undo (DM)
 
@@ -87,7 +97,7 @@ In a fight, everybody has their speed to spend each round, and then they're done
 
 - **Players** move on their own turn. They drag their token to plan a move, and press "Move here" to make it. Until then nothing is spent, and they see nothing new. They can split their movement over several moves.
 - **The DM** has the same limits for monsters, but can move them on any turn. Tick "Move freely" to push or teleport somebody, which costs no movement.
-- **Dash** adds the speed once more. Players can do it once a round, and the DM can give more on their turn.
+- **Dash** adds the speed once more. It takes your action, or a bonus action for characters who can do that.
 - **A group** that you drag goes as far as each monster can, and nobody ends up on top of somebody else.
 
 Outside a fight, players can move freely, but not through rock.
@@ -131,6 +141,7 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | `access.go` | Who may see and change what |
 | `undo.go` | Taking back what the DM did |
 | `scenes.go` | Several maps, and which one everybody sees |
+| `things.go` | Doors, stairs and lights |
 | `vision.go` | What each player can see |
 | `combat.go` | Turns, and how far a character can walk |
 | `monsters.go` | Monsters, damage and healing |
@@ -143,6 +154,8 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | `web/src/types.ts` | The TypeScript twin of `types.go` |
 | `web/src/net.ts` | The browser's side of the connection |
 | `web/src/map.ts` | The map and tokens |
+| `web/src/things.ts` | Doors, stairs and lights on the page |
+| `web/src/toast.ts` | Short messages over the map |
 | `web/src/maps.ts` | The DM's list of maps |
 | `web/src/camera.ts` | Moving the view, zooming and the selection box |
 | `web/src/movement.ts` | How far a token can walk, for showing it on the map |

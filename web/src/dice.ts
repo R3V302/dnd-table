@@ -5,6 +5,7 @@ import { $, make } from './dom';
 import { game, on, change } from './net';
 import { hurtTokens } from './health';
 import { selectedTokens } from './map';
+import { placeToasts, toast } from './toast';
 import type { LogEntry } from './types';
 
 const realBox = $<HTMLInputElement>('real-dice');
@@ -143,7 +144,7 @@ function drawLog() {
 }
 
 on('selection', () => {
-  placePopUps();
+  placeToasts();
   const none = selectedTokens().length === 0;
   for (const buttons of list.querySelectorAll<HTMLElement>('.log-damage')) buttons.hidden = none;
 });
@@ -158,21 +159,9 @@ on('log', (message) => {
 
 // ---------- Pop-ups ----------
 
-// Keep them above the bar with the Damage button.
-function placePopUps() {
-  const map = $('scroller').getBoundingClientRect(); // empty when a phone shows the sheets
-  $('toasts').style.bottom = `${(map.height ? innerHeight - map.bottom : 0) + 14}px`;
-}
-
 function popUp(entry: LogEntry) {
   if (list.offsetParent) return; // the log is on screen already
-  const toasts = $('toasts');
-  placePopUps();
-  const toast = entry.kind === 'health'
-    ? make('p', {}, entry.text)
-    : make('p', {}, make('b', { textContent: String(entry.total) }),
-      make('span', {}, entry.text || `${entry.who} rolled${entry.dice ? ` ${entry.dice}` : ''}`, ' ', natural(entry)));
-  toasts.append(toast);
-  while (toasts.children.length > 4) toasts.firstChild!.remove();
-  setTimeout(() => toast.remove(), 7000);
+  if (entry.kind === 'health') return toast(entry.text);
+  toast(make('b', { textContent: String(entry.total) }),
+    make('span', {}, entry.text || `${entry.who} rolled${entry.dice ? ` ${entry.dice}` : ''}`, ' ', natural(entry)));
 }
