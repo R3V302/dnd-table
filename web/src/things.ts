@@ -10,7 +10,9 @@ import type { Thing, Token } from './types';
 const layer = $('things');
 
 export const thingAt = (square: { x: number; y: number }) =>
-  game.map.things.find((thing) => thing.x === square.x && thing.y === square.y);
+  game.map.things.find((thing) => thing.kind !== 'area' && thing.x === square.x && thing.y === square.y);
+export const areaAt = (square: { x: number; y: number }) =>
+  game.map.things.find((thing) => thing.kind === 'area' && thing.cells.includes(`${square.x},${square.y}`));
 
 const isNextTo = (token: Token, { x, y }: Thing) =>
   x >= token.x - 1 && x <= token.x + token.size && y >= token.y - 1 && y <= token.y + token.size;
@@ -27,7 +29,8 @@ function whatItDoes(thing: Thing): string {
 function draw() {
   const open = new Set(game.map.floor);
   const isOpen = (x: number, y: number) => open.has(`${x},${y}`);
-  refill(layer, game.map.things.map((thing) => {
+  drawAreas();
+  refill(layer, game.map.things.filter((thing) => thing.kind !== 'area').map((thing) => {
     const button = make('button', {
       className: `thing ${thing.kind}`,
       title: thing.name + (thing.locked ? ' (locked)' : '') + (thing.secret ? ' (secret)' : ''),
@@ -49,13 +52,41 @@ function draw() {
   drawNearby();
 }
 
+// What spells left behind, such as fire or fog. Like the walking area, it has
+// one pixel per square.
+const AREA_COLOURS: Record<string, string> = {
+  fire: '#e8590c', cold: '#4dabf7', acid: '#82c91e', poison: '#5c940d', lightning: '#fab005', thunder: '#868e96',
+  necrotic: '#495057', radiant: '#ffd43b', psychic: '#cc5de8', force: '#845ef7',
+};
+function drawAreas() {
+  const canvas = $<HTMLCanvasElement>('areas');
+  canvas.width = game.map.cols;
+  canvas.height = game.map.rows;
+  const pen = canvas.getContext('2d')!;
+  pen.globalAlpha = 0.45;
+  const names: Node[] = [];
+  for (const area of game.map.things.filter((thing) => thing.kind === 'area')) {
+    pen.fillStyle = AREA_COLOURS[area.damage] ?? '#7048a8';
+    const cells = area.cells.map((cell) => cell.split(',').map(Number));
+    for (const [x, y] of cells) pen.fillRect(x, y, 1, 1);
+    // Its name goes at the top.
+    const top = Math.min(...cells.map(([, y]) => y));
+    const row = cells.filter(([, y]) => y === top).map(([x]) => x);
+    const label = make('span', { className: 'area-name', textContent: area.name });
+    label.style.setProperty('--x', String((Math.min(...row) + Math.max(...row) + 1) / 2));
+    label.style.setProperty('--y', String(top));
+    names.push(label);
+  }
+  $('area-names').replaceChildren(...names);
+}
+
 // The buttons for what your character can reach. They also work when a token
 // covers the thing itself.
 function drawNearby() {
   const tokens = Object.values(game.tokens)
     .filter((token) => canEditToken(token) && (!game.dm || isSelected(token.id)));
   const buttons = tokens.flatMap((token) => game.map.things
-    .filter((thing) => isNextTo(token, thing))
+    .filter((thing) => thing.kind !== 'area' && isNextTo(token, thing))
     .map((thing) => {
       const who = tokens.length > 1 ? `${game.characters[token.characterId]?.name || token.name}: ` : '';
       const button = make('button', { textContent: who + whatItDoes(thing), onclick: () => use(thing, token) });

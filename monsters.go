@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 )
 
@@ -136,6 +137,7 @@ func (t *Table) duplicate(tokenIDs []string, from *Player) {
 		copied, copiedToken := *t.room.Monsters[token.MonsterID], *token
 		copied.HP, copied.TempHP, copied.Status = copied.MaxHP, 0, ""
 		copiedToken.Name = t.nextName(token.Name, true)
+		copiedToken.Conditions = nil
 		ids = append(ids, t.place(copied, copiedToken))
 	}
 	t.showNew(ids, from)
@@ -231,6 +233,9 @@ func (t *Table) hurt(m Message, from *Player) {
 		})
 		if amount != 0 {
 			t.logHurt(m.Collection, id, amount, from)
+			if amount > 0 {
+				t.remindConcentration(m.Collection, id, amount, from)
+			}
 		}
 	}
 }
@@ -251,6 +256,11 @@ func (t *Table) updateHealth(monsterID string) {
 
 // speedOf is how far a token walks in a turn.
 func (t *Table) speedOf(token *Token) int {
+	for _, condition := range token.Conditions {
+		if slices.Contains(cannotMove, condition) {
+			return 0
+		}
+	}
 	if c := t.room.Characters[token.CharacterID]; c != nil {
 		return c.Speed
 	}

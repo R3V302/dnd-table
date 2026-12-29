@@ -82,8 +82,8 @@ summary::-webkit-details-marker { display: none; }
 #board { position: relative; user-select: none; -webkit-user-select: none; }
 #board[data-tool="dig"], #board[data-tool="fill"] { cursor: crosshair; touch-action: none; }
 #board[data-tool="dig"] .token, #board[data-tool="fill"] .token { pointer-events: none; opacity: .5; }
-#reach { image-rendering: pixelated; pointer-events: none; }
-#grid, #reach, #map-image { position: absolute; inset: 0; width: 100%; height: 100%; }
+#reach, #areas, #aim { image-rendering: pixelated; pointer-events: none; }
+#grid, #reach, #areas, #aim, #map-image { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .token {
   position: absolute; min-height: 0; padding: 0; margin: 2px; touch-action: none; cursor: grab;
@@ -151,6 +151,34 @@ summary::-webkit-details-marker { display: none; }
 .light::before { inset: 30%; border-radius: 50%; border: 2px solid #3f2410; background: #6d6d6d; }
 .light.lit::before { background: #ffb52e; box-shadow: 0 0 0 calc(var(--cell) * .16) rgb(255 181 46 / .35); }
 #nearby { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 14px; background: var(--wash); border-top: 1.5px solid var(--deep); }
+
+/* Spells and conditions */
+dialog#spell-dialog { width: min(820px, calc(100vw - 32px)); max-height: 92dvh; overflow-y: auto; }
+#spell-dialog[open] { display: grid; grid-template-columns: 1fr 1.25fr; gap: 22px; align-items: start; }
+#spell-choose { display: grid; gap: 12px; }
+#spell-caster { font-weight: 700; font-size: 20px; }
+#spell-list { max-height: 56dvh; overflow-y: auto; }
+#spell-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#spell-form .wide { grid-column: 1 / -1; }
+#spell-text { white-space: pre-line; font-size: 16px; }
+#board.aiming, #board.aiming .token, #board.aiming .thing { cursor: crosshair; }
+#aim { z-index: 7; }
+#aim-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: #ffe0d1; border-top: 1.5px solid var(--deep); }
+/* Make room for the map while aiming */
+#map-side:has(#aim-bar:not([hidden])) :is(#token-bar, #nearby) { display: none; }
+#aim-text { flex: 1; min-width: 200px; font-weight: 700; }
+.area-name { position: absolute; left: calc(var(--cell) * var(--x)); top: calc(var(--cell) * var(--y)); translate: -50% -110%; padding: 1px 6px; pointer-events: none;
+  background: var(--paper); font-size: 13px; line-height: 1.25; white-space: nowrap; }
+#casts { max-height: 42vh; overflow-y: auto; background: #ffe0d1; border-bottom: 1.5px solid var(--deep); }
+#casts section { display: grid; gap: 8px; padding: 10px 14px; }
+#casts section + section { border-top: 1.5px solid var(--deep); }
+#casts input { width: 84px; }
+.cast-buttons { display: flex; gap: 8px; }
+.token em { position: absolute; left: -6px; top: -9px; font-style: normal; font-size: max(12px, calc(var(--cell) * .36)); line-height: 1; white-space: nowrap; text-shadow: none; pointer-events: none; }
+#condition-title { margin-bottom: 12px; }
+#condition-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin-bottom: 16px; }
+#condition-list .check { min-height: 34px; }
+dialog#condition-dialog { width: min(480px, calc(100vw - 32px)); }
 
 /* Turns */
 #actions button[aria-pressed="true"] { text-decoration: line-through; opacity: .6; }
@@ -322,8 +350,8 @@ textarea { field-sizing: content; min-height: 88px; max-height: 60vh; }
 #toasts b { font-size: 30px; line-height: 1; }
 #toasts .natural-20 { color: #8ce0ae; }
 #toasts .natural-1 { color: #ffab9f; }
-#real-dialog, #thing-dialog { width: min(360px, calc(100vw - 32px)); padding: 22px; border: 4px solid var(--deep); background: var(--paper); color: var(--deep); }
-#real-dialog::backdrop, #thing-dialog::backdrop { background: rgb(13 34 51 / .55); }
+#real-dialog, #thing-dialog, #spell-dialog, #condition-dialog { width: min(360px, calc(100vw - 32px)); padding: 22px; border: 4px solid var(--deep); background: var(--paper); color: var(--deep); }
+dialog::backdrop { background: rgb(13 34 51 / .55); }
 #real-dialog form, #thing-stairs, #thing-dialog form { display: grid; gap: 14px; }
 #real-title { font-weight: 700; font-size: 20px; }
 #real-value { font-size: 27px; }
@@ -355,6 +383,9 @@ textarea { field-sizing: content; min-height: 88px; max-height: 60vh; }
   [data-view="map"] nav [data-show="map"], [data-view="characters"] nav [data-show="characters"] { background: var(--paper); color: var(--deep); }
   [data-view="map"] #sheet-side, [data-view="characters"] #map-side { display: none; }
   #sheet-side { border-left: 0; }
+  #toasts p:nth-last-child(n + 3) { display: none; }
+  #spell-dialog[open] { grid-template-columns: 1fr; }
+  #spell-list { max-height: 26dvh; }
   #side-tabs button { padding: 5px 9px; }
   #tools { padding: 8px; }
   #tools button, #tools summary { padding: 5px 9px; }

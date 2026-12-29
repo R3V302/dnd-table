@@ -21,6 +21,7 @@ type Table struct {
 	changed bool // true when there is something to save
 	dataDir string
 
+	casts   []Cast     // waiting for the DM, see spells.go
 	undo    []undoStep // newest last, see undo.go
 	undoing bool
 
@@ -51,6 +52,9 @@ type Message struct {
 	Dice string `json:"dice"` // roll, such as "1d20+5"
 	Mode string `json:"mode"` // advantage or disadvantage
 	Real bool   `json:"real"` // Value is what real dice show
+
+	Casting Casting        `json:"casting"` // aim, cast
+	Amounts map[string]int `json:"amounts"` // settleCast: damage by token id
 
 	Kind  string `json:"kind"`  // addThing
 	Token string `json:"token"` // useThing
@@ -83,6 +87,10 @@ func (t *Table) handle(m Message, from *Player) {
 		t.combatMessage(m, from)
 	case "roll":
 		t.roll(m, from)
+	case "aim":
+		t.aim(m, from)
+	case "cast":
+		t.cast(m, from)
 	case "useThing":
 		t.useThing(m, from)
 	case "hurt":
@@ -103,6 +111,8 @@ func (t *Table) handle(m Message, from *Player) {
 	case "setStart":
 		t.scene.Map.Start = &Spot{clamp(m.X, 0, t.scene.Map.Cols-1), clamp(m.Y, 0, t.scene.Map.Rows-1)}
 		t.mapChanged()
+	case "settleCast":
+		t.settleCast(m, from)
 	case "addThing":
 		t.addThing(m, from)
 	case "updateThing":
@@ -215,6 +225,7 @@ func (t *Table) update(m Message, from *Player) {
 		// Unmarshal only touches the fields that were sent. We change a copy,
 		// and keep it only if every field made sense.
 		next := *token
+		next.Conditions = slices.Clone(token.Conditions)
 		if json.Unmarshal(m.Fields, &next) == nil {
 			next.ID, next.MonsterID, next.Health = token.ID, token.MonsterID, token.Health
 			if !from.dm {

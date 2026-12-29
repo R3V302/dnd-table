@@ -12,6 +12,7 @@ export interface Token {
   monsterId: string;
   hidden: boolean; // only the DM can see it
   health: string;  // "bloodied" and so on, for monsters
+  conditions: string[]; // such as "prone", see conditions.ts
 }
 
 export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
@@ -77,7 +78,7 @@ export interface Person {
 // where stairs lead or what is locked.
 export interface Thing {
   id: string;
-  kind: 'door' | 'stairs' | 'light';
+  kind: 'door' | 'stairs' | 'light' | 'area';
   x: number;
   y: number;
   name: string;
@@ -86,8 +87,40 @@ export interface Thing {
   open: boolean;   // door
   lit: boolean;    // light
   radius: number;  // feet of bright light
+  cells: string[]; // area: what a spell left behind
+  damage: string;  // area: such as "fire"
   toMap: string;   // stairs
   toThing: string;
+}
+
+export type Shape = 'circle' | 'cube' | 'cone' | 'line' | 'around';
+
+// A spell or another area, on its way to the server.
+export interface Casting {
+  shape: Shape;
+  size: number;
+  width: number;
+  range: number;
+  x: number;
+  y: number;
+  name: string;
+  level: number; // the slot it uses, 0 for none
+  dice: string;
+  kind: string;
+  save: Ability | '';
+  half: boolean;
+  dc: number;
+  stays: boolean;
+  concentration: boolean;
+}
+
+// A spell that waits for the DM's decision.
+export interface Cast {
+  id: string;
+  title: string;
+  total: number;
+  kind: string;
+  targets: { token: string; name: string; amount: number; why: string }[];
 }
 
 export interface GameMap {
@@ -175,6 +208,9 @@ export type ClientMessage =
   | { type: 'setStart'; x: number; y: number }
   | { type: 'startCombat' }
   | { type: 'endCombat' }
+  | { type: 'aim'; casting: Casting; token: string }
+  | { type: 'cast'; casting: Casting; token: string; with: 'action' | 'bonus'; real: boolean; value: number }
+  | { type: 'settleCast'; id: string; on: boolean; amounts: Record<string, number> }
   | { type: 'addThing'; kind: Thing['kind']; x: number; y: number }
   | { type: 'updateThing'; id: string; fields: Partial<Thing> }
   | { type: 'removeThing'; id: string }
@@ -197,7 +233,9 @@ export type ServerMessage =
   | { type: 'welcome'; version: string; you: string; personId: string; dm: boolean; map: GameMap;
       tokens: Record<string, Token>; characters: Record<string, Character>;
       monsters: Record<string, Monster>; combat: Combat | null; log: LogEntry[];
-      maps: MapName[]; live: string; code: string; undo: string }
+      maps: MapName[]; live: string; code: string; undo: string; casts: Cast[] }
+  | { type: 'casts'; casts: Cast[] }
+  | { type: 'aimed'; x: number; y: number; cells: string[]; hits: string[]; reaches: boolean }
   | { type: 'note'; text: string }
   | { type: 'undo'; label: string }
   | { type: 'code'; code: string }

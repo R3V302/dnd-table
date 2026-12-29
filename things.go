@@ -12,7 +12,7 @@ const maxThings = 300
 
 type Thing struct {
 	ID     string `json:"id"`
-	Kind   string `json:"kind"` // "door", "stairs" or "light"
+	Kind   string `json:"kind"` // "door", "stairs", "light" or "area"
 	X      int    `json:"x"`
 	Y      int    `json:"y"`
 	Name   string `json:"name"`
@@ -23,6 +23,9 @@ type Thing struct {
 
 	Lit    bool `json:"lit"`    // light
 	Radius int  `json:"radius"` // feet of bright light, and as much dim light after that
+
+	Cells  []string `json:"cells"`  // area: the squares it covers, left behind by a spell
+	Damage string   `json:"damage"` // such as "fire", for its colour
 
 	ToMap   string `json:"toMap"`   // stairs: the map they lead to
 	ToThing string `json:"toThing"` // and the stairs you come out of, or empty for its start
@@ -57,7 +60,7 @@ func (t *Table) addThing(m Message, from *Player) {
 	}
 	t.undoMap("add a "+m.Kind, from)
 	here.Things = slices.DeleteFunc(slices.Clone(here.Things), func(other Thing) bool {
-		return other.X == m.X && other.Y == m.Y
+		return other.X == m.X && other.Y == m.Y && other.Kind != "area"
 	})
 	here.Things = append(here.Things, Thing{
 		ID: newID(), Kind: m.Kind, X: m.X, Y: m.Y, Name: name, Lit: true, Radius: 20,
@@ -77,7 +80,7 @@ func (t *Table) updateThing(m Message, from *Player) {
 	if json.Unmarshal(m.Fields, &next) != nil {
 		return
 	}
-	next.ID, next.Kind, next.X, next.Y = thing.ID, thing.Kind, thing.X, thing.Y
+	next.ID, next.Kind, next.X, next.Y, next.Cells = thing.ID, thing.Kind, thing.X, thing.Y, thing.Cells
 	next.Name = shorten(next.Name, 40)
 	next.Radius = clamp(next.Radius, 5, 60)
 	if thing.Open && !next.Open && t.isTaken(thing.X, thing.Y, 1, "") {
@@ -155,7 +158,7 @@ func (token *Token) isNextTo(x, y int) bool {
 
 func (t *Table) useThing(m Message, from *Player) {
 	thing, token := t.thing(m.ID), t.scene.Tokens[m.Token]
-	if thing == nil || (thing.Secret && !from.dm) {
+	if thing == nil || thing.Kind == "area" || (thing.Secret && !from.dm) {
 		return
 	}
 	// The DM can open doors without anybody standing there.

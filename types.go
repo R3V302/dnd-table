@@ -10,16 +10,17 @@ import (
 
 // Token is a piece on the map: a character or a monster.
 type Token struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Color       string `json:"color"`
-	X           int    `json:"x"`
-	Y           int    `json:"y"`
-	Size        int    `json:"size"` // 1 = Medium, 2 = Large, 3 = Huge, 4 = Gargantuan
-	CharacterID string `json:"characterId"`
-	MonsterID   string `json:"monsterId"`
-	Hidden      bool   `json:"hidden"` // only the DM can see it
-	Health      string `json:"health"` // "bloodied" and so on, for monsters
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Color       string   `json:"color"`
+	X           int      `json:"x"`
+	Y           int      `json:"y"`
+	Size        int      `json:"size"` // 1 = Medium, 2 = Large, 3 = Huge, 4 = Gargantuan
+	CharacterID string   `json:"characterId"`
+	MonsterID   string   `json:"monsterId"`
+	Hidden      bool     `json:"hidden"`     // only the DM can see it
+	Health      string   `json:"health"`     // "bloodied" and so on, for monsters
+	Conditions  []string `json:"conditions"` // see conditions in spells.go
 }
 
 type Character struct {
@@ -138,6 +139,7 @@ var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 func (t *Token) tidy(m Map) {
 	t.Name = shorten(t.Name, 40)
 	t.CharacterID = shorten(t.CharacterID, 40)
+	t.Conditions = onlyFrom(conditions, t.Conditions)
 	if !hexColor.MatchString(t.Color) {
 		t.Color = "#b3362b"
 	}

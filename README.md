@@ -38,6 +38,22 @@ Open "Map settings" to make more maps and switch between them. Each map keeps it
 
 A character is only on one map at a time. Players never get the names of your maps.
 
+## Spells and other areas
+
+"Cast a spell" has 67 spells from the free basic rules that cover an area. "Your own area" is for everything else, like a dragon's breath, a trap or a flask of oil.
+
+1. Choose one. Everything can be changed, and the save DC is a guess from the sheet: the best of Intelligence, Wisdom and Charisma.
+2. Aim on the map. The squares inside turn red, and walls stop the area. Click to put it down, and click again to move it.
+3. Cast. This uses the spell slot and, in a fight, the action.
+
+The server rolls the damage once, and a saving throw for everybody inside. The DM gets a list with the damage for each of them, already adjusted for resistances, and can change it before dealing it. Players don't hear about monsters they can't see.
+
+"Leave it on the map" keeps the area as a coloured patch, such as fog or burning oil. It's a reminder and doesn't do anything by itself. The DM removes it by right-clicking it.
+
+## Conditions
+
+Select a token and click "Conditions". The marks show on the token for everybody who sees it. Somebody who is grappled, paralyzed, petrified, restrained or unconscious can't move in a fight. When somebody who concentrates takes damage, the log says which save they need.
+
 ## Doors, stairs and lights
 
 The DM adds them by right-clicking a square, and right-clicks them again for more. Players use them when they stand next to them, by clicking them or with the buttons below the map.
@@ -141,6 +157,8 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | `access.go` | Who may see and change what |
 | `undo.go` | Taking back what the DM did |
 | `scenes.go` | Several maps, and which one everybody sees |
+| `spells.go` | Casting, saving throws and conditions |
+| `areas.go` | Which squares a circle, cone or line covers |
 | `things.go` | Doors, stairs and lights |
 | `vision.go` | What each player can see |
 | `combat.go` | Turns, and how far a character can walk |
@@ -154,6 +172,9 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | `web/src/types.ts` | The TypeScript twin of `types.go` |
 | `web/src/net.ts` | The browser's side of the connection |
 | `web/src/map.ts` | The map and tokens |
+| `web/src/spells.ts` | Choosing, aiming and settling spells |
+| `web/src/conditions.ts` | Conditions and their marks |
+| `web/spells.json` | The spells from the basic rules |
 | `web/src/things.ts` | Doors, stairs and lights on the page |
 | `web/src/toast.ts` | Short messages over the map |
 | `web/src/maps.ts` | The DM's list of maps |
@@ -181,4 +202,4 @@ Hidden tokens, and character sheets that belong to nobody, are only sent to the 
 
 ## Licenses
 
-The monsters come from the System Reference Document 5.2.1, see `MONSTERS-LICENSE.txt`. The library shows the required credit, so keep it there. The font has its own license in `FONT-LICENSE.txt`.
+The monsters and spells come from the System Reference Document 5.2.1, see `MONSTERS-LICENSE.txt`. The page shows the required credit, so keep it there. The font has its own license in `FONT-LICENSE.txt`.

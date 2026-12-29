@@ -46,6 +46,8 @@
     // the player code, only for the DM
     undo: "",
     // what the DM can undo, or empty
+    casts: [],
+    // waiting for the DM
     online: [],
     people: []
   };
@@ -62,7 +64,7 @@
     for (const fn of listeners[topic] ?? []) fn(message);
   }
   var waiting = /* @__PURE__ */ new Map();
-  var fieldKey = (id, field) => `${id}/${field}`;
+  var fieldKey = (id, field2) => `${id}/${field2}`;
   var version = "";
   var socket = null;
   var login = { code: "", personId: "", name: "" };
@@ -94,8 +96,8 @@
     if (socket?.readyState !== WebSocket.OPEN) return;
     if (message.type === "update") {
       Object.assign(game[message.collection][message.id] ?? {}, message.fields);
-      for (const field of Object.keys(message.fields)) {
-        const key = fieldKey(message.id, field);
+      for (const field2 of Object.keys(message.fields)) {
+        const key = fieldKey(message.id, field2);
         waiting.set(key, (waiting.get(key) ?? 0) + 1);
       }
     }
@@ -109,12 +111,12 @@
       case "welcome": {
         if (version && version !== message.version) return location.reload();
         version = message.version;
-        const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo } = message;
-        Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo });
+        const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo, casts } = message;
+        Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo, casts });
         login = { ...login, personId, name: "" };
         waiting.clear();
         tell("online");
-        for (const topic of ["map", "characters", "monsters", "tokens", "combat", "log", "maps", "undo", "code"]) tell(topic, message);
+        for (const topic of ["map", "characters", "monsters", "tokens", "combat", "log", "maps", "undo", "code", "casts"]) tell(topic, message);
         break;
       }
       case "players":
@@ -126,8 +128,13 @@
         game.map = message.map;
         tell("map", message);
         break;
+      case "casts":
+        game.casts = message.casts;
+        tell("casts", message);
+        break;
       case "note":
-        tell("note", message);
+      case "aimed":
+        tell(message.type, message);
         break;
       case "undo":
         game.undo = message.label;
@@ -159,13 +166,13 @@
         break;
       case "updated": {
         const item2 = game[message.collection][message.id];
-        for (const [field, value] of Object.entries(message.fields)) {
-          const key = fieldKey(message.id, field);
+        for (const [field2, value] of Object.entries(message.fields)) {
+          const key = fieldKey(message.id, field2);
           const count2 = waiting.get(key) ?? 0;
           if (message.by === game.you && count2 > 0) waiting.set(key, count2 - 1);
           if (waiting.get(key)) continue;
           waiting.delete(key);
-          if (item2) Object.assign(item2, { [field]: value });
+          if (item2) Object.assign(item2, { [field2]: value });
         }
         tell(message.collection, message);
         break;
@@ -184,11 +191,11 @@
     if (!n) return token.health;
     return `${n.hp} of ${n.maxHp} hit points${n.tempHp ? ` + ${n.tempHp} temporary` : ""}, AC ${n.ac}`;
   }
-  function hurtTokens(ids, amount) {
+  function hurtTokens(ids2, amount) {
     if (!amount) return;
     const characters = [];
     const monsters = [];
-    for (const id of ids) {
+    for (const id of ids2) {
       const token = game.tokens[id];
       if (!token || !canEditToken(token)) continue;
       if (token.characterId) characters.push(token.characterId);
@@ -532,18 +539,18 @@
   sheet.addEventListener("submit", (event) => event.preventDefault());
   sheet.addEventListener("input", (event) => {
     const input = event.target;
-    const { field, slot } = input.dataset;
+    const { field: field2, slot } = input.dataset;
     if (slot && input.value !== "" && input.checkValidity()) {
       const { slots, slotsUsed } = game.characters[current];
       const level = Number(slot);
       const max = Number(input.value);
       save({ slots: slots.with(level, max), slotsUsed: slotsUsed.with(level, Math.min(slotsUsed[level], max)) });
     }
-    if (!field) return;
-    if (input.type === "checkbox") return save({ [field]: input.checked });
+    if (!field2) return;
+    if (input.type === "checkbox") return save({ [field2]: input.checked });
     const isNumber = input.type === "number";
     if (isNumber && (input.value === "" || !input.checkValidity())) return;
-    save({ [field]: isNumber ? Number(input.value) : input.value });
+    save({ [field2]: isNumber ? Number(input.value) : input.value });
   });
   sheet.addEventListener("focusout", () => setTimeout(draw2));
   sheet.addEventListener("click", (event) => {
@@ -724,15 +731,15 @@
   sheet2.addEventListener("focusout", () => setTimeout(draw3));
   sheet2.addEventListener("input", (event) => {
     const input = event.target;
-    const { field } = input.dataset;
-    if (!field) return;
+    const { field: field2 } = input.dataset;
+    if (!field2) return;
     const isNumber = input.type === "number";
     if (isNumber && (input.value === "" || !input.checkValidity())) return;
     change({
       type: "update",
       collection: "monsters",
       id: current2,
-      fields: { [field]: isNumber ? Number(input.value) : input.value }
+      fields: { [field2]: isNumber ? Number(input.value) : input.value }
     });
     draw3();
   });
@@ -782,9 +789,9 @@
     show("library");
     if (!library) {
       try {
-        const answer = await fetch("monsters.json");
-        if (!answer.ok) throw new Error();
-        library = await answer.json();
+        const answer2 = await fetch("monsters.json");
+        if (!answer2.ok) throw new Error();
+        library = await answer2.json();
       } catch {
         $("library-note").textContent = "The list of monsters could not be loaded. Refresh the page to try again.";
         return;
@@ -847,6 +854,64 @@
   });
   for (const topic of ["tokens", "selection", "online"]) on(topic, draw3);
 
+  // web/src/conditions.ts
+  var CONDITIONS = {
+    concentrating: "\u{1F9E0}",
+    blinded: "\u{1F648}",
+    charmed: "\u{1F495}",
+    deafened: "\u{1F649}",
+    exhausted: "\u{1F971}",
+    frightened: "\u{1F631}",
+    grappled: "\u{1F93C}",
+    incapacitated: "\u{1F4AB}",
+    invisible: "\u{1F47B}",
+    paralyzed: "\u26A1",
+    petrified: "\u{1F5FF}",
+    poisoned: "\u{1F922}",
+    prone: "\u{1F6CC}",
+    restrained: "\u{1F578}\uFE0F",
+    stunned: "\u{1F635}",
+    unconscious: "\u{1F4A4}"
+  };
+  var STOPS = ["grappled", "paralyzed", "petrified", "restrained", "unconscious"];
+  var cannotMove = (token) => token.conditions.some((condition) => STOPS.includes(condition));
+  function marks(token) {
+    const all = token.conditions.map((condition) => CONDITIONS[condition] ?? "");
+    return all.length > 3 ? `${all.slice(0, 2).join("")}+${all.length - 2}` : all.join("");
+  }
+  var dialog = $("condition-dialog");
+  var ids = [];
+  function openConditions(tokenIds) {
+    ids = tokenIds.filter((id) => game.tokens[id]);
+    if (!ids.length) return;
+    draw4();
+    dialog.showModal();
+  }
+  function draw4() {
+    const tokens = ids.map((id) => game.tokens[id]).filter(Boolean);
+    if (!tokens.length) return dialog.close();
+    $("condition-title").textContent = tokens.length > 1 ? `${tokens.length} tokens` : game.characters[tokens[0].characterId]?.name || tokens[0].name;
+    $("condition-list").replaceChildren(...Object.entries(CONDITIONS).map(([name, mark2]) => {
+      const box = make("input", { type: "checkbox", checked: tokens.every((token) => token.conditions.includes(name)) });
+      box.onchange = () => {
+        for (const { id, conditions } of tokens) {
+          const without = conditions.filter((other) => other !== name);
+          change({
+            type: "update",
+            collection: "tokens",
+            id,
+            fields: { conditions: box.checked ? [...without, name] : without }
+          });
+        }
+      };
+      return make("label", { className: "check" }, box, ` ${mark2} ${name}${STOPS.includes(name) ? " (can\u2019t move)" : ""}`);
+    }));
+  }
+  $("condition-done").onclick = () => dialog.close();
+  on("tokens", () => {
+    if (dialog.open && !dialog.contains(document.activeElement)) draw4();
+  });
+
   // web/src/movement.ts
   var FEET = 5;
   var freely = $("move-freely");
@@ -857,6 +922,7 @@
     const walker = game.characters[token.characterId] ?? game.monsters[token.monsterId];
     if (!walker) return null;
     const entry = entryOf(token);
+    if (cannotMove(token)) return 0;
     return entry ? Math.max(0, walker.speed + entry.dashed - entry.moved) : walker.speed;
   }
   var moveLimit = (token) => inFight(token) && !movesFreely() ? feetLeft(token) ?? 0 : Infinity;
@@ -908,17 +974,19 @@
 
   // web/src/things.ts
   var layer = $("things");
-  var thingAt = (square) => game.map.things.find((thing) => thing.x === square.x && thing.y === square.y);
+  var thingAt = (square) => game.map.things.find((thing) => thing.kind !== "area" && thing.x === square.x && thing.y === square.y);
+  var areaAt = (square) => game.map.things.find((thing) => thing.kind === "area" && thing.cells.includes(`${square.x},${square.y}`));
   var isNextTo = (token, { x, y }) => x >= token.x - 1 && x <= token.x + token.size && y >= token.y - 1 && y <= token.y + token.size;
   function whatItDoes(thing) {
     if (thing.kind === "stairs") return `Take the ${thing.name}`;
     if (thing.kind === "light") return `${thing.lit ? "Put out" : "Light"} the ${thing.name}`;
     return `${thing.open ? "Close" : "Open"} the ${thing.name}`;
   }
-  function draw4() {
+  function draw5() {
     const open2 = new Set(game.map.floor);
     const isOpen = (x, y) => open2.has(`${x},${y}`);
-    refill(layer, game.map.things.map((thing) => {
+    drawAreas();
+    refill(layer, game.map.things.filter((thing) => thing.kind !== "area").map((thing) => {
       const button = make("button", {
         className: `thing ${thing.kind}`,
         title: thing.name + (thing.locked ? " (locked)" : "") + (thing.secret ? " (secret)" : ""),
@@ -938,9 +1006,41 @@
     }));
     drawNearby();
   }
+  var AREA_COLOURS = {
+    fire: "#e8590c",
+    cold: "#4dabf7",
+    acid: "#82c91e",
+    poison: "#5c940d",
+    lightning: "#fab005",
+    thunder: "#868e96",
+    necrotic: "#495057",
+    radiant: "#ffd43b",
+    psychic: "#cc5de8",
+    force: "#845ef7"
+  };
+  function drawAreas() {
+    const canvas2 = $("areas");
+    canvas2.width = game.map.cols;
+    canvas2.height = game.map.rows;
+    const pen = canvas2.getContext("2d");
+    pen.globalAlpha = 0.45;
+    const names = [];
+    for (const area of game.map.things.filter((thing) => thing.kind === "area")) {
+      pen.fillStyle = AREA_COLOURS[area.damage] ?? "#7048a8";
+      const cells = area.cells.map((cell2) => cell2.split(",").map(Number));
+      for (const [x, y] of cells) pen.fillRect(x, y, 1, 1);
+      const top = Math.min(...cells.map(([, y]) => y));
+      const row = cells.filter(([, y]) => y === top).map(([x]) => x);
+      const label = make("span", { className: "area-name", textContent: area.name });
+      label.style.setProperty("--x", String((Math.min(...row) + Math.max(...row) + 1) / 2));
+      label.style.setProperty("--y", String(top));
+      names.push(label);
+    }
+    $("area-names").replaceChildren(...names);
+  }
   function drawNearby() {
     const tokens = Object.values(game.tokens).filter((token) => canEditToken(token) && (!game.dm || isSelected(token.id)));
-    const buttons = tokens.flatMap((token) => game.map.things.filter((thing) => isNextTo(token, thing)).map((thing) => {
+    const buttons = tokens.flatMap((token) => game.map.things.filter((thing) => thing.kind !== "area" && isNextTo(token, thing)).map((thing) => {
       const who = tokens.length > 1 ? `${game.characters[token.characterId]?.name || token.name}: ` : "";
       const button = make("button", { textContent: who + whatItDoes(thing), onclick: () => use(thing, token) });
       button.dataset.key = `${token.id} ${thing.id}`;
@@ -983,7 +1083,7 @@
     toast("You have nothing left for that this turn.");
     return null;
   }
-  var dialog = $("thing-dialog");
+  var dialog2 = $("thing-dialog");
   var nameInput = $("thing-name");
   var mapSelect = $("thing-map");
   var spotSelect = $("thing-spot");
@@ -1004,9 +1104,9 @@
     mapSelect.replaceChildren(new Option("Nowhere yet", ""), ...game.maps.map(({ id, name }) => new Option(name, id)));
     mapSelect.value = thing.toMap;
     fillSpots(thing.toThing);
-    dialog.showModal();
+    dialog2.showModal();
   }
-  function fillSpots(chosen) {
+  function fillSpots(chosen2) {
     const map = game.maps.find(({ id }) => id === mapSelect.value);
     spotSelect.closest("label").hidden = !map;
     const others = map?.stairs.filter(({ id }) => id !== editing?.id) ?? [];
@@ -1017,11 +1117,11 @@
         return new Option(same.length > 1 ? `${name} ${same.findIndex((other) => other.id === id) + 1}` : name, id);
       })
     );
-    spotSelect.value = chosen;
+    spotSelect.value = chosen2;
     if (spotSelect.selectedIndex < 0) spotSelect.value = "";
   }
   mapSelect.onchange = () => fillSpots("");
-  $("thing-cancel").onclick = () => dialog.close();
+  $("thing-cancel").onclick = () => dialog2.close();
   $("thing-form").addEventListener("submit", () => {
     if (!editing) return;
     updateThing(editing, {
@@ -1032,7 +1132,7 @@
     });
   });
   on("map", () => {
-    draw4();
+    draw5();
     const added = waitingFor && thingAt(waitingFor);
     if (added?.kind === "stairs") {
       waitingFor = null;
@@ -1068,15 +1168,15 @@
     closeMenu();
     action();
   } });
-  function openTokenMenu(event, ids) {
-    const tokens = ids.map((id) => game.tokens[id]).filter((token) => token && canEditToken(token));
+  function openTokenMenu(event, ids2) {
+    const tokens = ids2.map((id) => game.tokens[id]).filter((token) => token && canEditToken(token));
     if (!tokens.length) return closeMenu();
     const one = tokens.length === 1 ? tokens[0] : null;
     const character = one && game.characters[one.characterId];
     const items = [];
     const amount = make("input", { type: "number", min: "0", max: "9999", value: "1", inputMode: "numeric" });
     amount.setAttribute("aria-label", "Amount");
-    const hurt2 = (sign) => () => hurtTokens(ids, sign * amountIn(amount));
+    const hurt2 = (sign) => () => hurtTokens(ids2, sign * amountIn(amount));
     const damage = item("Damage", hurt2(1));
     amount.onkeydown = (e) => {
       if (e.key === "Enter") damage.click();
@@ -1085,6 +1185,7 @@
     items.push(make("div", { className: "menu-hp" }, amount, damage, item("Heal", hurt2(-1))));
     if (character) items.push(item("Open sheet", () => openCharacter(character.id)));
     if (one && game.monsters[one.monsterId]) items.push(item("Open sheet", () => openMonster(one.monsterId)));
+    items.push(item("Conditions", () => openConditions(tokens.map(({ id }) => id))));
     if (game.dm) {
       const monsters = tokens.filter((token) => game.monsters[token.monsterId]).map((token) => token.id);
       if (monsters.length) items.push(item("Duplicate", () => change({ type: "duplicate", ids: monsters })));
@@ -1113,7 +1214,7 @@
     open(event, one ? `${title}: ${describe(one)}` : title, items);
   }
   function openMapMenu(event, square) {
-    const thing = thingAt(square);
+    const thing = thingAt(square) ?? areaAt(square);
     if (thing) return openThingMenu(event, thing);
     open(event, "This spot", [
       item("Add monsters here", () => openLibrary(square)),
@@ -1125,6 +1226,9 @@
   }
   function openThingMenu(event, thing) {
     const items = [];
+    if (thing.kind === "area") {
+      return open(event, thing.name, [item("Remove", () => change({ type: "removeThing", id: thing.id }), "danger")]);
+    }
     const toggle = (text2, fields2) => items.push(item(text2, () => updateThing(thing, fields2)));
     if (thing.kind === "door") {
       toggle(thing.open ? "Close" : "Open", { open: !thing.open });
@@ -1295,6 +1399,449 @@
     return { showWholeMap, centreOn };
   }
 
+  // web/src/dice.ts
+  var realBox = $("real-dice");
+  var secretBox = $("secret-rolls");
+  var text = $("roll-text");
+  var modes = document.querySelectorAll("[data-mode]");
+  var mode = "";
+  var isDice = (dice) => /^\d*d\d+([+-](\d*d\d+|\d+))*$/i.test(dice);
+  function roll(dice, name = "", token = "") {
+    dice = dice.replace(/\s/g, "").replace(/−/g, "-");
+    if (realBox.checked) return askRealDice(dice, name, token);
+    send(dice, name, token, null);
+  }
+  function send(dice, name, token, shown2) {
+    change({
+      type: "roll",
+      dice,
+      name,
+      id: token,
+      mode,
+      on: game.dm && secretBox.checked,
+      real: shown2 !== null,
+      value: shown2 ?? 0
+    });
+    if (/^1?d20([+-]\d+)?$/i.test(dice)) setMode("");
+  }
+  function setMode(next) {
+    mode = next;
+    for (const button of modes) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+  }
+  for (const button of modes) button.onclick = () => setMode(button.dataset.mode);
+  $("quick-dice").append(...[4, 6, 8, 10, 12, 20, 100].map((sides) => make("button", { textContent: `d${sides}`, onclick: () => roll(`1d${sides}`) })));
+  $("roll-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const dice = text.value.replace(/\s/g, "").replace(/−/g, "-");
+    $("roll-error").textContent = isDice(dice) ? "" : "Write dice like 2d6+3 or d20.";
+    if (isDice(dice)) roll(dice);
+  });
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-roll]");
+    if (button) roll(button.dataset.roll, button.dataset.label, button.dataset.token);
+  });
+  try {
+    realBox.checked = localStorage.getItem("real-dice") === "yes";
+  } catch {
+  }
+  realBox.onchange = () => {
+    try {
+      localStorage.setItem("real-dice", realBox.checked ? "yes" : "no");
+    } catch {
+    }
+  };
+  var dialog3 = $("real-dialog");
+  var shown = $("real-value");
+  var answer = () => {
+  };
+  var usesRealDice = () => realBox.checked;
+  async function askRealDice(dice, name, token) {
+    const shown2 = await amountOnRealDice(dice, name);
+    if (shown2 !== null) send(dice, name, token, shown2);
+  }
+  function amountOnRealDice(dice, name) {
+    const onlyDice = dice.replace(/([+-])\d+(?!\d*d)/gi, "");
+    $("real-title").textContent = name ? `${name}, ${dice}` : dice;
+    $("real-label").textContent = onlyDice === dice ? `What does your ${dice} show?` : `What does your ${onlyDice} show, without the bonus?`;
+    const groups = [...onlyDice.matchAll(/(\d*)d(\d+)/gi)].map((m) => [Number(m[1]) || 1, Number(m[2])]);
+    const simple = !onlyDice.includes("-");
+    shown.min = simple ? String(groups.reduce((sum, [count2]) => sum + count2, 0)) : "";
+    shown.max = simple ? String(groups.reduce((sum, [count2, sides]) => sum + count2 * sides, 0)) : "";
+    shown.value = "";
+    dialog3.returnValue = "";
+    dialog3.showModal();
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  }
+  $("real-cancel").onclick = () => dialog3.close();
+  dialog3.addEventListener("close", () => answer(dialog3.returnValue === "ok" ? Number(shown.value) : null));
+  var list = $("log");
+  function describe2(entry) {
+    const details = [];
+    if (entry.dice) details.push(entry.dice);
+    if (entry.faces?.length && !entry.real) details.push(`rolled ${entry.faces.join(", ")}`);
+    if (entry.mode) details.push(entry.mode);
+    if (entry.real) details.push("real dice");
+    if (entry.secret) details.push("secret");
+    return details.join(", ");
+  }
+  function natural(entry) {
+    if (entry.natural === 20) return make("strong", { className: "natural-20", textContent: "Natural 20!" });
+    if (entry.natural === 1) return make("strong", { className: "natural-1", textContent: "Natural 1" });
+    return "";
+  }
+  function drawEntry(entry) {
+    const time = new Date(entry.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const item2 = make("li");
+    item2.classList.toggle("secret", !!entry.secret);
+    if (entry.kind === "health") {
+      item2.append(make("span", { className: "log-text" }, entry.text, make("small", {}, time)));
+      return item2;
+    }
+    item2.append(
+      make(
+        "span",
+        { className: "log-text" },
+        entry.text || entry.who,
+        " ",
+        natural(entry),
+        make("small", {}, [entry.text ? entry.who : "", describe2(entry), time].filter(Boolean).join(", "))
+      ),
+      make("b", { textContent: String(entry.total) })
+    );
+    if (game.dm && entry.total > 0 && entry.dice && !/^1?d20\b/i.test(entry.dice)) {
+      const give = (label, amount) => make("button", {
+        textContent: label,
+        title: `Deal ${amount} damage to the selected tokens`,
+        onclick: () => hurtTokens(selectedTokens(), amount)
+      });
+      const buttons = make("div", { className: "log-damage" }, give("Damage", entry.total), give("Half", Math.floor(entry.total / 2)));
+      buttons.hidden = selectedTokens().length === 0;
+      item2.append(buttons);
+    }
+    return item2;
+  }
+  function drawLog() {
+    $("no-log").hidden = game.log.length > 0;
+    list.replaceChildren(...[...game.log].reverse().map(drawEntry));
+  }
+  on("selection", () => {
+    placeToasts();
+    const none = selectedTokens().length === 0;
+    for (const buttons of list.querySelectorAll(".log-damage")) buttons.hidden = none;
+  });
+  on("log", (message) => {
+    if (message?.type !== "log") return drawLog();
+    $("no-log").hidden = true;
+    list.prepend(drawEntry(message.entry));
+    while (list.children.length > 200) list.lastChild.remove();
+    popUp(message.entry);
+  });
+  function popUp(entry) {
+    if (list.offsetParent) return;
+    if (entry.kind === "health") return toast(entry.text);
+    toast(
+      make("b", { textContent: String(entry.total) }),
+      make("span", {}, entry.text || `${entry.who} rolled${entry.dice ? ` ${entry.dice}` : ""}`, " ", natural(entry))
+    );
+  }
+
+  // web/src/spells.ts
+  var ABILITY_NAMES = {
+    str: "Strength",
+    dex: "Dexterity",
+    con: "Constitution",
+    int: "Intelligence",
+    wis: "Wisdom",
+    cha: "Charisma"
+  };
+  var dialog4 = $("spell-dialog");
+  var search2 = $("spell-search");
+  var form = $("spell-form");
+  var field = (name) => form.elements.namedItem(name);
+  var slotSelect = field("slot");
+  var spells = null;
+  var chosen = null;
+  var caster = null;
+  function findCaster() {
+    const selected2 = selectedTokens().map((id) => game.tokens[id]).find((token) => token && canEditToken(token));
+    if (selected2 || game.dm) return selected2 ?? null;
+    return Object.values(game.tokens).find(canEditToken) ?? null;
+  }
+  $("cast").onclick = async () => {
+    caster = findCaster();
+    if (!caster && !game.dm) return toast("Put your character on the map first.");
+    $("spell-caster").textContent = caster ? `${game.characters[caster.characterId]?.name || caster.name} casts` : "Nobody is selected, so this comes from nowhere, like a trap";
+    dialog4.showModal();
+    if (!spells) {
+      try {
+        const answer2 = await fetch("spells.json");
+        if (!answer2.ok) throw new Error();
+        spells = await answer2.json();
+      } catch {
+        $("spell-note").textContent = "The list of spells could not be loaded. You can still fill in your own area.";
+        return;
+      }
+    }
+    drawList2();
+    if (!chosen) choose(null);
+  };
+  $("spell-close").onclick = () => dialog4.close();
+  search2.oninput = drawList2;
+  function drawList2() {
+    const wanted = search2.value.trim().toLowerCase();
+    const found = (spells ?? []).filter((spell) => spell.name.toLowerCase().includes(wanted)).sort((x, y) => Number(y.name.toLowerCase().startsWith(wanted)) - Number(x.name.toLowerCase().startsWith(wanted)));
+    refill($("spell-list"), [null, ...found].map((spell) => {
+      const button = make(
+        "button",
+        { type: "button", className: "mob", onclick: () => choose(spell) },
+        make(
+          "span",
+          { className: "mob-name" },
+          spell?.name ?? "Your own area",
+          make("small", {}, spell ? `${spell.level ? `Level ${spell.level}` : "Cantrip"}, ${shapeText(spell)}` : "A breath, a flask of oil, a trap")
+        )
+      );
+      button.dataset.key = spell?.name ?? "";
+      const item2 = make("li", {}, button);
+      item2.classList.toggle("current", spell === chosen);
+      return item2;
+    }));
+  }
+  function shapeText({ shape, size, width }) {
+    if (shape === "circle") return `${size} ft radius`;
+    if (shape === "around") return `${size} ft around you`;
+    if (shape === "line") return `${size} ft line, ${width} ft wide`;
+    return `${size} ft ${shape}`;
+  }
+  function choose(spell) {
+    chosen = spell;
+    field("name").value = spell?.name ?? "";
+    field("shape").value = spell?.shape ?? "circle";
+    field("size").value = String(spell?.size ?? 10);
+    field("width").value = String(spell?.width || 5);
+    field("range").value = String(spell?.range ?? 30);
+    field("dice").value = spell?.dice ?? "";
+    field("kind").value = spell?.kind ?? "";
+    field("save").value = spell ? spell.save : "dex";
+    field("half").checked = spell?.half ?? true;
+    field("stays").checked = spell?.stays ?? false;
+    field("dc").value = String(saveDC());
+    $("spell-text").textContent = spell?.text ?? "Fill in what it does. Leave the damage empty if it does none.";
+    const character = caster && game.characters[caster.characterId];
+    const levels = spell?.level ? Array.from({ length: 10 - spell.level }, (_, i) => spell.level + i) : [];
+    const left = (level) => character ? character.slots[level - 1] - character.slotsUsed[level - 1] : 0;
+    slotSelect.replaceChildren(
+      ...levels.filter((level) => left(level) > 0).map((level) => new Option(`Level ${level}, ${left(level)} left`, String(level))),
+      new Option(spell?.level && character ? "None, such as from a scroll" : "None", "0")
+    );
+    slotSelect.selectedIndex = 0;
+    slotSelect.closest("label").hidden = !spell?.level || !character;
+    $("spell-no-slots").hidden = !(spell?.level && character && slotSelect.value === "0");
+    drawForm();
+    upcast();
+    drawList2();
+  }
+  function saveDC() {
+    const character = caster && game.characters[caster.characterId];
+    if (character) {
+      const best = Math.max(character.int, character.wis, character.cha);
+      return 8 + 2 + Math.floor((character.level - 1) / 4) + Math.floor((best - 10) / 2);
+    }
+    const actions = caster && game.monsters[caster.monsterId]?.actions;
+    return Number(actions?.match(/DC (\d+)/)?.[1]) || 13;
+  }
+  function upcast() {
+    if (!chosen?.up || !chosen.dice) return;
+    const extra = Math.max(0, Number(slotSelect.value) - chosen.level);
+    const [count2, sides] = chosen.up.split("d").map(Number);
+    const [first, ...rest] = chosen.dice.split("+");
+    const [firstCount, firstSides] = first.split("d").map(Number);
+    const dice = firstSides === sides ? [`${firstCount + extra * count2}d${sides}`, ...rest] : [...chosen.dice.split("+"), ...extra ? [`${extra * count2}d${sides}`] : []];
+    field("dice").value = dice.join("+");
+  }
+  slotSelect.onchange = upcast;
+  function drawForm() {
+    const shape = field("shape").value;
+    field("width").closest("label").hidden = shape !== "line";
+    field("range").closest("label").hidden = shape !== "circle" && shape !== "cube";
+    field("dc").closest("label").hidden = !field("save").value;
+    field("half").closest("label").hidden = !field("save").value;
+  }
+  form.addEventListener("input", drawForm);
+  var aiming = null;
+  var isAiming = () => aiming !== null;
+  var number2 = (name) => Math.round(Number(field(name).value)) || 0;
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const shape = field("shape").value;
+    if (!caster && !(shape === "circle" || shape === "cube" && number2("range") > 0)) {
+      $("spell-note").textContent = "This shape starts at somebody, so select a token first.";
+      return;
+    }
+    $("spell-note").textContent = "";
+    aiming = {
+      casting: {
+        shape,
+        size: number2("size"),
+        width: number2("width"),
+        range: shape === "circle" || shape === "cube" ? number2("range") : 0,
+        x: caster?.x ?? 0,
+        y: caster?.y ?? 0,
+        name: field("name").value.trim() || "Area",
+        level: Number(slotSelect.value),
+        dice: field("dice").value.replace(/\s/g, ""),
+        kind: field("kind").value,
+        save: field("save").value,
+        half: field("half").checked,
+        dc: number2("dc"),
+        stays: field("stays").checked,
+        concentration: chosen?.concentration ?? false
+      },
+      bonus: chosen?.bonus ?? false,
+      fixed: shape === "around",
+      hits: [],
+      reaches: true
+    };
+    dialog4.close();
+    document.body.dataset.view = "map";
+    drawBar();
+    if (caster && innerWidth <= 900) centreOnToken(caster);
+    ask();
+  });
+  var asked = "";
+  function ask() {
+    if (!aiming) return;
+    const now = `${aiming.casting.x},${aiming.casting.y}`;
+    if (now === asked) return;
+    asked = now;
+    change({ type: "aim", casting: aiming.casting, token: caster?.id ?? "" });
+  }
+  function aimAt(x, y, clicked) {
+    if (!aiming || aiming.casting.shape === "around" || aiming.fixed && !clicked) return;
+    const { casting } = aiming;
+    const corner = casting.shape === "circle" || casting.shape === "cube" && casting.range > 0;
+    casting.x = corner ? Math.round(x) : Math.floor(x);
+    casting.y = corner ? Math.round(y) : Math.floor(y);
+    if (clicked) aiming.fixed = true;
+    ask();
+    drawBar();
+  }
+  on("aimed", (message) => {
+    if (message?.type !== "aimed" || !aiming) return;
+    if (message.x !== aiming.casting.x || message.y !== aiming.casting.y) return;
+    aiming.hits = message.hits;
+    aiming.reaches = message.reaches;
+    drawPreview(message.cells);
+    drawBar();
+  });
+  function drawPreview(cells) {
+    const canvas2 = $("aim");
+    canvas2.width = game.map.cols;
+    canvas2.height = game.map.rows;
+    const pen = canvas2.getContext("2d");
+    pen.fillStyle = aiming?.reaches ? "rgb(214 60 20 / .5)" : "rgb(90 90 90 / .5)";
+    for (const cell2 of cells) {
+      const [x, y] = cell2.split(",").map(Number);
+      pen.fillRect(x, y, 1, 1);
+    }
+  }
+  function drawBar() {
+    $("aim-bar").hidden = !aiming;
+    placeToasts();
+    $("board").classList.toggle("aiming", !!aiming);
+    if (!aiming) return;
+    const names = aiming.hits.map((id) => {
+      const token = game.tokens[id];
+      return token && (game.characters[token.characterId]?.name || token.name);
+    }).filter(Boolean);
+    $("aim-text").textContent = !aiming.reaches ? `${aiming.casting.name}: too far away, or something is in between` : `${aiming.casting.name}: ${names.length ? names.join(", ") : "nobody you can see is inside"}`;
+    $("aim-go").disabled = !aiming.reaches || !aiming.fixed;
+    $("aim-go").textContent = aiming.fixed ? "Cast" : "Click the map to aim";
+  }
+  function stopAiming() {
+    aiming = null;
+    asked = "";
+    drawPreview([]);
+    drawBar();
+  }
+  $("aim-cancel").onclick = stopAiming;
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && aiming) stopAiming();
+  });
+  $("aim-go").onclick = async () => {
+    if (!aiming) return;
+    const { casting, bonus } = aiming;
+    let cost = bonus ? "bonus" : "action";
+    const entry = game.combat?.order.find((other) => other.tokenId === caster?.id);
+    if (entry && !game.dm) {
+      if (game.combat?.turnOf !== entry.tokenId) return toast("Wait for your turn.");
+      if (cost === "action" && entry.usedAction) {
+        if (entry.usedBonus) return toast("Your action and bonus action are gone.");
+        if (!confirm("Your action is gone. Cast it with your bonus action?")) return;
+        cost = "bonus";
+      } else if (cost === "bonus" && entry.usedBonus) return toast("Your bonus action is gone.");
+    }
+    let value = null;
+    if (casting.dice && usesRealDice()) {
+      value = await amountOnRealDice(casting.dice, casting.name);
+      if (value === null) return;
+    }
+    change({ type: "cast", casting, token: caster?.id ?? "", with: cost, real: value !== null, value: value ?? 0 });
+    stopAiming();
+  };
+  on("map", () => {
+    if (aiming) {
+      asked = "";
+      ask();
+    }
+  });
+  on("tokens", () => {
+    if (caster && !game.tokens[caster.id]) {
+      caster = null;
+      stopAiming();
+    }
+  });
+  function drawCasts() {
+    const box = $("casts");
+    box.hidden = game.casts.length === 0;
+    refillWhenNew(box, game.casts, () => game.casts.map(drawCast));
+  }
+  function drawCast(cast) {
+    const inputs = /* @__PURE__ */ new Map();
+    const rows = cast.targets.map((target) => {
+      const input = make("input", { type: "number", min: "0", max: "9999", value: String(target.amount), inputMode: "numeric" });
+      input.setAttribute("aria-label", `Damage for ${target.name}`);
+      inputs.set(target.token, input);
+      return make("li", {}, make("span", { className: "mob-name" }, target.name, make("small", {}, target.why)), input);
+    });
+    const settle = (apply) => change({
+      type: "settleCast",
+      id: cast.id,
+      on: apply,
+      amounts: Object.fromEntries([...inputs].map(([id, input]) => [id, Math.max(0, Math.round(Number(input.value)) || 0)]))
+    });
+    const deals = cast.total > 0;
+    return make(
+      "section",
+      {},
+      make("p", {}, make("b", {}, cast.title), deals ? `, ${cast.total} ${cast.kind} damage`.replace("  ", " ") : ""),
+      make("ul", { className: "mobs" }, ...rows),
+      make(
+        "div",
+        { className: "cast-buttons" },
+        ...deals ? [make("button", { className: "primary", textContent: "Deal this damage", onclick: () => settle(true) })] : [],
+        make("button", { textContent: deals ? "No damage" : "Done", onclick: () => settle(false) })
+      )
+    );
+  }
+  on("casts", drawCasts);
+  field("save").append(
+    new Option("No save", ""),
+    ...Object.entries(ABILITY_NAMES).map(([key, name]) => new Option(name, key))
+  );
+
   // web/src/map.ts
   var board = $("board");
   var canvas = $("grid");
@@ -1419,20 +1966,21 @@
         el = document.createElement("button");
         el.className = "token";
         el.dataset.id = token.id;
-        el.append(document.createElement("span"), document.createElement("small"), document.createElement("i"));
+        el.append(document.createElement("span"), document.createElement("small"), document.createElement("i"), document.createElement("em"));
         layer2.append(el);
       }
       const character = game.characters[token.characterId];
       const name = character?.name || token.name;
-      const [face, label, hp] = [...el.children];
+      const [face, label, hp, mark2] = [...el.children];
       face.textContent = initials(name);
       label.textContent = name;
+      mark2.textContent = marks(token);
       const numbers = numbersOf(token);
       hp.hidden = !numbers;
       if (numbers) hp.style.setProperty("--hp", String(Math.min(1, numbers.hp / numbers.maxHp)));
       else if (token.health && token.health !== "unhurt") label.textContent += `, ${token.health}`;
       el.dataset.health = numbers ? "" : token.health;
-      el.setAttribute("aria-label", name + (describe(token) ? `, ${describe(token)}` : "") + (token.hidden ? ", hidden from players" : ""));
+      el.setAttribute("aria-label", name + (describe(token) ? `, ${describe(token)}` : "") + token.conditions.map((condition) => `, ${condition}`).join("") + (token.hidden ? ", hidden from players" : ""));
       el.classList.toggle("ghost", token.hidden);
       el.classList.toggle("mine", !game.dm && canEditToken(token));
       el.classList.toggle("selected", selection.has(token.id));
@@ -1466,6 +2014,7 @@
   function drawDarkHint() {
     $("in-the-dark").hidden = game.dm || !game.map.vision || Object.values(game.tokens).some(canEditToken);
   }
+  var centreOnToken = (token) => camera.centreOn(token.x, token.y);
   function showToken(id) {
     document.body.dataset.view = "map";
     selectOnly([id]);
@@ -1486,7 +2035,8 @@
     const mine = !!token && canEditToken(token);
     $("token-bar").hidden = !token;
     if (!token) return;
-    $("token-info").textContent = `${character?.name || token.name}: ${describe(token)}`;
+    $("token-info").textContent = `${character?.name || token.name}: ${[describe(token), ...token.conditions].filter(Boolean).join(", ")}`;
+    $("token-conditions").hidden = !mine;
     $("token-hp").hidden = !mine || !numbersOf(token);
     nameInput2.closest("label").hidden = !game.dm || !!character?.ownerId;
     sizeInput.closest("label").hidden = !game.dm;
@@ -1507,9 +2057,9 @@
   }
   var isSelected = (id) => selection.has(id);
   var selectedTokens = () => [...selection];
-  function selectOnly(ids) {
+  function selectOnly(ids2) {
     selection.clear();
-    for (const id of ids) selection.add(id);
+    for (const id of ids2) selection.add(id);
     drawTokens();
   }
   var isAdding = (event) => game.dm && (event.shiftKey || event.ctrlKey || event.metaKey);
@@ -1565,7 +2115,7 @@
   }
   layer2.addEventListener("pointerdown", (event) => {
     const el = tokenAt(event);
-    if (!el || tool !== "move" || event.button !== 0 || isAdding(event)) return;
+    if (!el || tool !== "move" || event.button !== 0 || isAdding(event) || isAiming()) return;
     const token = game.tokens[el.dataset.id];
     const group = game.dm && selection.size > 1 && selection.has(token.id) ? [...selection] : [token.id];
     if (group.length === 1 && !canMoveNow(token)) return;
@@ -1634,10 +2184,10 @@
     }
     drawTokens();
   }
-  function moveGroup(ids, x, y) {
+  function moveGroup(ids2, x, y) {
     if (!x && !y) return;
-    change({ type: "moveGroup", ids, x, y, on: movesFreely() });
-    for (const id of ids) {
+    change({ type: "moveGroup", ids: ids2, x, y, on: movesFreely() });
+    for (const id of ids2) {
       const token = game.tokens[id];
       if (token) Object.assign(token, { x: token.x + x, y: token.y + y });
     }
@@ -1649,6 +2199,7 @@
     const wasDrag = justDragged;
     justDragged = false;
     if (!el || tool !== "move" || wasDrag) return;
+    if (isAiming()) return aim(event, true);
     const id = el.dataset.id;
     if (!isAdding(event)) return selectOnly([id]);
     if (selection.has(id)) selection.delete(id);
@@ -1696,6 +2247,21 @@
     const box = board.getBoundingClientRect();
     return clientX >= box.left && clientX < box.right && clientY >= box.top && clientY < box.bottom;
   }
+  function aim(event, clicked) {
+    const box = board.getBoundingClientRect();
+    const within = (value, most) => Math.max(0, Math.min(most, value));
+    aimAt(
+      within((event.clientX - box.left) / cell, game.map.cols - 0.01),
+      within((event.clientY - box.top) / cell, game.map.rows - 0.01),
+      clicked
+    );
+  }
+  board.addEventListener("pointermove", (event) => {
+    if (isAiming() && event.pointerType === "mouse" && !event.buttons) aim(event, false);
+  });
+  board.addEventListener("click", (event) => {
+    if (isAiming() && event.pointerType !== "mouse" && !tokenAt(event)) aim(event, true);
+  });
   var digging = false;
   board.addEventListener("pointerdown", (event) => {
     if (tool === "move" || event.button !== 0) return;
@@ -1738,6 +2304,7 @@
     canPan: (event) => tool === "move" && !tokenAt(event),
     canBoxSelect: isAdding,
     onEmptyClick(event) {
+      if (isAiming()) return aim(event, true);
       const thing = isOnBoard(event) && thingAt(squareAt(event));
       if (thing) clickThing(thing);
       else selectOnly([]);
@@ -1801,6 +2368,7 @@
     if (game.monsters[token.monsterId]) openMonster(token.monsterId);
     else openCharacter(token.characterId);
   };
+  $("token-conditions").onclick = () => openConditions([...selection]);
   var amountBox2 = $("token-amount");
   $("token-damage").onclick = () => hurtTokens(selection, amountIn(amountBox2));
   $("token-heal").onclick = () => hurtTokens(selection, -amountIn(amountBox2));
@@ -1823,12 +2391,12 @@
     try {
       if (file.size > 15 * 1024 * 1024) throw new Error("That picture is over 15 MB. Try a smaller one.");
       const { width, height } = await createImageBitmap(file);
-      const answer = await fetch("/map-image", {
+      const answer2 = await fetch("/map-image", {
         method: "POST",
         headers: { "X-Room-Code": roomCode(), "X-Map-ID": game.map.id },
         body: file
       });
-      if (!answer.ok) throw new Error(await answer.text());
+      if (!answer2.ok) throw new Error(await answer2.text());
       const { cols } = game.map;
       change({ type: "resizeMap", cols, rows: Math.round(cols * height / width) });
     } catch (error) {
@@ -1866,7 +2434,7 @@
   var startButton = $("start-combat");
   var nextButton = $("next-turn");
   var dashButton = $("dash");
-  function draw5() {
+  function draw6() {
     const { combat } = game;
     $("turns").hidden = !combat;
     startButton.hidden = !!combat;
@@ -1889,10 +2457,10 @@
     dashButton.hidden = !mine || feet === null;
     drawActions(entry, mine);
     if (!(document.activeElement instanceof HTMLInputElement && order.contains(document.activeElement))) {
-      order.replaceChildren(...combat.order.map(drawEntry));
+      order.replaceChildren(...combat.order.map(drawEntry2));
     }
   }
-  function drawEntry(entry) {
+  function drawEntry2(entry) {
     const item2 = document.createElement("li");
     item2.classList.toggle("current", entry.tokenId === game.combat?.turnOf);
     item2.classList.toggle("ghost", !!game.tokens[entry.tokenId]?.hidden);
@@ -1906,12 +2474,12 @@
         input.blur();
         change({ type: "setInitiative", id: entry.tokenId, value });
       };
-      input.onblur = () => setTimeout(draw5);
+      input.onblur = () => setTimeout(draw6);
       item2.append(input);
     } else {
-      const number2 = document.createElement("span");
-      number2.textContent = String(entry.initiative);
-      item2.append(number2);
+      const number3 = document.createElement("span");
+      number3.textContent = String(entry.initiative);
+      item2.append(number3);
     }
     const name = document.createElement("button");
     name.textContent = entry.name;
@@ -1963,150 +2531,7 @@
       button("Free interaction", "free", entry.usedFree)
     ]);
   }
-  for (const topic of ["combat", "tokens", "characters"]) on(topic, draw5);
-
-  // web/src/dice.ts
-  var realBox = $("real-dice");
-  var secretBox = $("secret-rolls");
-  var text = $("roll-text");
-  var modes = document.querySelectorAll("[data-mode]");
-  var mode = "";
-  var isDice = (dice) => /^\d*d\d+([+-](\d*d\d+|\d+))*$/i.test(dice);
-  function roll(dice, name = "", token = "") {
-    dice = dice.replace(/\s/g, "").replace(/−/g, "-");
-    if (realBox.checked) return askRealDice(dice, name, token);
-    send(dice, name, token, null);
-  }
-  function send(dice, name, token, shown2) {
-    change({
-      type: "roll",
-      dice,
-      name,
-      id: token,
-      mode,
-      on: game.dm && secretBox.checked,
-      real: shown2 !== null,
-      value: shown2 ?? 0
-    });
-    if (/^1?d20([+-]\d+)?$/i.test(dice)) setMode("");
-  }
-  function setMode(next) {
-    mode = next;
-    for (const button of modes) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
-  }
-  for (const button of modes) button.onclick = () => setMode(button.dataset.mode);
-  $("quick-dice").append(...[4, 6, 8, 10, 12, 20, 100].map((sides) => make("button", { textContent: `d${sides}`, onclick: () => roll(`1d${sides}`) })));
-  $("roll-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const dice = text.value.replace(/\s/g, "").replace(/−/g, "-");
-    $("roll-error").textContent = isDice(dice) ? "" : "Write dice like 2d6+3 or d20.";
-    if (isDice(dice)) roll(dice);
-  });
-  document.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-roll]");
-    if (button) roll(button.dataset.roll, button.dataset.label, button.dataset.token);
-  });
-  try {
-    realBox.checked = localStorage.getItem("real-dice") === "yes";
-  } catch {
-  }
-  realBox.onchange = () => {
-    try {
-      localStorage.setItem("real-dice", realBox.checked ? "yes" : "no");
-    } catch {
-    }
-  };
-  var dialog2 = $("real-dialog");
-  var shown = $("real-value");
-  var waitingFor2 = { dice: "", name: "", token: "" };
-  function askRealDice(dice, name, token) {
-    waitingFor2 = { dice, name, token };
-    const onlyDice = dice.replace(/([+-])\d+(?!\d*d)/gi, "");
-    $("real-title").textContent = name ? `${name}, ${dice}` : dice;
-    $("real-label").textContent = onlyDice === dice ? `What does your ${dice} show?` : `What does your ${onlyDice} show, without the bonus?`;
-    const groups = [...onlyDice.matchAll(/(\d*)d(\d+)/gi)].map((m) => [Number(m[1]) || 1, Number(m[2])]);
-    const simple = !onlyDice.includes("-");
-    shown.min = simple ? String(groups.reduce((sum, [count2]) => sum + count2, 0)) : "";
-    shown.max = simple ? String(groups.reduce((sum, [count2, sides]) => sum + count2 * sides, 0)) : "";
-    shown.value = "";
-    dialog2.returnValue = "";
-    dialog2.showModal();
-  }
-  $("real-cancel").onclick = () => dialog2.close();
-  dialog2.addEventListener("close", () => {
-    if (dialog2.returnValue !== "ok") return;
-    send(waitingFor2.dice, waitingFor2.name, waitingFor2.token, Number(shown.value));
-  });
-  var list = $("log");
-  function describe2(entry) {
-    const details = [];
-    if (entry.dice) details.push(entry.dice);
-    if (entry.faces?.length && !entry.real) details.push(`rolled ${entry.faces.join(", ")}`);
-    if (entry.mode) details.push(entry.mode);
-    if (entry.real) details.push("real dice");
-    if (entry.secret) details.push("secret");
-    return details.join(", ");
-  }
-  function natural(entry) {
-    if (entry.natural === 20) return make("strong", { className: "natural-20", textContent: "Natural 20!" });
-    if (entry.natural === 1) return make("strong", { className: "natural-1", textContent: "Natural 1" });
-    return "";
-  }
-  function drawEntry2(entry) {
-    const time = new Date(entry.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const item2 = make("li");
-    item2.classList.toggle("secret", !!entry.secret);
-    if (entry.kind === "health") {
-      item2.append(make("span", { className: "log-text" }, entry.text, make("small", {}, time)));
-      return item2;
-    }
-    item2.append(
-      make(
-        "span",
-        { className: "log-text" },
-        entry.text || entry.who,
-        " ",
-        natural(entry),
-        make("small", {}, [entry.text ? entry.who : "", describe2(entry), time].filter(Boolean).join(", "))
-      ),
-      make("b", { textContent: String(entry.total) })
-    );
-    if (game.dm && entry.total > 0 && entry.dice && !/^1?d20\b/i.test(entry.dice)) {
-      const give = (label, amount) => make("button", {
-        textContent: label,
-        title: `Deal ${amount} damage to the selected tokens`,
-        onclick: () => hurtTokens(selectedTokens(), amount)
-      });
-      const buttons = make("div", { className: "log-damage" }, give("Damage", entry.total), give("Half", Math.floor(entry.total / 2)));
-      buttons.hidden = selectedTokens().length === 0;
-      item2.append(buttons);
-    }
-    return item2;
-  }
-  function drawLog() {
-    $("no-log").hidden = game.log.length > 0;
-    list.replaceChildren(...[...game.log].reverse().map(drawEntry2));
-  }
-  on("selection", () => {
-    placeToasts();
-    const none = selectedTokens().length === 0;
-    for (const buttons of list.querySelectorAll(".log-damage")) buttons.hidden = none;
-  });
-  on("log", (message) => {
-    if (message?.type !== "log") return drawLog();
-    $("no-log").hidden = true;
-    list.prepend(drawEntry2(message.entry));
-    while (list.children.length > 200) list.lastChild.remove();
-    popUp(message.entry);
-  });
-  function popUp(entry) {
-    if (list.offsetParent) return;
-    if (entry.kind === "health") return toast(entry.text);
-    toast(
-      make("b", { textContent: String(entry.total) }),
-      make("span", {}, entry.text || `${entry.who} rolled${entry.dice ? ` ${entry.dice}` : ""}`, " ", natural(entry))
-    );
-  }
+  for (const topic of ["combat", "tokens", "characters"]) on(topic, draw6);
 
   // web/src/maps.ts
   var list2 = $("map-list");
@@ -2114,7 +2539,7 @@
   var newName = $("new-map-name");
   var settings = $("map-settings");
   var nameOf = (id) => game.maps.find((map) => map.id === id)?.name ?? "";
-  function draw6() {
+  function draw7() {
     if (!game.dm) return;
     const here = game.map.id;
     refill(list2, game.maps.map(({ id, name, party }) => {
@@ -2167,7 +2592,7 @@
   nameInput3.onchange = () => {
     if (nameInput3.value.trim()) change({ type: "renameMap", id: game.map.id, name: nameInput3.value });
   };
-  nameInput3.onblur = () => setTimeout(draw6);
+  nameInput3.onblur = () => setTimeout(draw7);
   $("delete-map").onclick = () => {
     if (confirm(`Delete \u201C${nameOf(game.map.id)}\u201D and all the monsters on it?`)) {
       change({ type: "deleteMap", id: game.map.id });
@@ -2176,8 +2601,8 @@
   document.addEventListener("pointerdown", (event) => {
     if (settings.open && !settings.contains(event.target)) settings.open = false;
   });
-  on("maps", draw6);
-  on("map", draw6);
+  on("maps", draw7);
+  on("map", draw7);
   var undoButton = $("undo");
   undoButton.onclick = () => change({ type: "undo" });
   on("undo", () => {

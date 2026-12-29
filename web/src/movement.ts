@@ -3,6 +3,7 @@
 
 import { $ } from './dom';
 import { game, canEditToken } from './net';
+import { cannotMove } from './conditions';
 import type { Token } from './types';
 
 export const FEET = 5; // one square
@@ -22,6 +23,7 @@ export function feetLeft(token: Token): number | null {
   const walker = game.characters[token.characterId] ?? game.monsters[token.monsterId];
   if (!walker) return null;
   const entry = entryOf(token);
+  if (cannotMove(token)) return 0;
   return entry ? Math.max(0, walker.speed + entry.dashed - entry.moved) : walker.speed;
 }
 
