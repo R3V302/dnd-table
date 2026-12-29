@@ -31,7 +31,7 @@
     personId: "",
     // which person you are, or empty for the DM
     dm: false,
-    map: { id: "", cols: 30, rows: 19, floor: [], image: null, vision: false, sight: null, start: null, things: [] },
+    map: { id: "", cols: 30, rows: 19, floor: [], image: null, floorLook: "", rockLook: "", paint: null, vision: false, sight: null, start: null, things: [] },
     tokens: {},
     characters: {},
     monsters: {},
@@ -314,7 +314,7 @@
       {},
       make("b", {}, name),
       ...toHit ? [button(`${row2} hit`, `${toHit} to hit`, `1d20${toHit}`, name)] : [],
-      ...damage.map(({ dice, kind }, i) => button(`${row2} ${i}`, `${dice} ${kind}`.trim(), dice, kind ? `${name}, ${kind} damage` : `${name} damage`)),
+      ...damage.map(({ dice, kind: kind2 }, i) => button(`${row2} ${i}`, `${dice} ${kind2}`.trim(), dice, kind2 ? `${name}, ${kind2} damage` : `${name} damage`)),
       ...toHit && damage.length ? [button(
         `${row2} crit`,
         "Critical",
@@ -960,7 +960,7 @@
   }
   function drawCast(cast) {
     const inputs = /* @__PURE__ */ new Map();
-    const rows = cast.targets.map((target) => {
+    const rows2 = cast.targets.map((target) => {
       const input = make("input", { type: "number", min: "0", max: "9999", value: String(target.amount), inputMode: "numeric" });
       input.setAttribute("aria-label", `Damage for ${target.name}`);
       inputs.set(target.token, input);
@@ -977,7 +977,7 @@
       "section",
       {},
       make("p", {}, make("b", {}, cast.title), cast.total ? `, ${cast.total} ${cast.kind} damage`.replace("  ", " ") : ""),
-      make("ul", { className: "mobs" }, ...rows),
+      make("ul", { className: "mobs" }, ...rows2),
       make(
         "div",
         { className: "cast-buttons" },
@@ -1010,7 +1010,7 @@
     refillWhenNew(box, [c.id, c.known, c.className, c.level, spells.length, game.dm], () => {
       const mine = knownSpells(c);
       const known = classOf(c.className);
-      const rows = mine.map((spell) => {
+      const rows2 = mine.map((spell) => {
         const facts = [
           levelName(spell.level),
           spell.time === "bonus" && "bonus action",
@@ -1025,7 +1025,7 @@
       const text2 = count(c) || (known ? `A ${known.name} doesn\u2019t get spells. Your DM can still give you some.` : "Fill in your class at the top to choose spells.");
       return [
         make("p", { className: "hint" }, text2),
-        make("ul", { className: "mobs" }, ...rows),
+        make("ul", { className: "mobs" }, ...rows2),
         ...game.dm || known?.ability ? [make("button", { type: "button", textContent: "Choose spells", onclick: () => open2(c.id) })] : []
       ];
     });
@@ -1105,7 +1105,7 @@
   }
   function drawItems(box, c) {
     refillWhenNew(box, [c.id, c.items, c.str, canEditCharacter(c)], () => {
-      const rows = [...c.items].sort((a, b) => Number(b.uses) - Number(a.uses) || a.name.localeCompare(b.name)).map((item2) => {
+      const rows2 = [...c.items].sort((a, b) => Number(b.uses) - Number(a.uses) || a.name.localeCompare(b.name)).map((item2) => {
         const open4 = make(
           "button",
           { type: "button", className: "mob", title: "More about this", onclick: () => openItem(c.id, item2.id) },
@@ -1124,7 +1124,7 @@
       const weight = c.items.reduce((sum, item2) => sum + item2.weight * item2.count, 0);
       return [
         make("p", { className: "hint" }, c.items.length ? `Carrying ${Math.round(weight * 10) / 10} of ${c.str * 15} lb.` : "Nothing yet."),
-        make("ul", { className: "mobs" }, ...rows),
+        make("ul", { className: "mobs" }, ...rows2),
         make("button", { type: "button", textContent: "Add something", onclick: () => openAdd(c.id) })
       ];
     });
@@ -1152,9 +1152,9 @@
     const others = Object.values(game.characters).filter((other) => other.id !== who2);
     $("item-give").hidden = !others.length;
     if (giveTo !== document.activeElement) {
-      const chosen2 = giveTo.value;
+      const chosen3 = giveTo.value;
       giveTo.replaceChildren(...others.map((other) => new Option(other.name || "Unnamed", other.id)));
-      if (others.some(({ id }) => id === chosen2)) giveTo.value = chosen2;
+      if (others.some(({ id }) => id === chosen3)) giveTo.value = chosen3;
     }
     const token = Object.values(game.tokens).find((other) => other.characterId === who2);
     const near = item2.kind === "Potion" && token ? Object.values(game.tokens).filter((other) => other.id !== token.id && other.x <= token.x + token.size && other.x + other.size >= token.x && other.y <= token.y + token.size && other.y + other.size >= token.y) : [];
@@ -1898,10 +1898,10 @@
   var moveLimit = (token) => inFight(token) && !movesFreely() ? feetLeft(token) ?? 0 : Infinity;
   var canMoveNow = (token) => canEditToken(token) && moveLimit(token) > 0 && (game.dm || !inFight(token) || game.combat?.turnOf === token.id);
   function walkableFrom(token) {
-    const { cols, rows, floor, image, sight } = game.map;
+    const { cols, rows: rows2, floor, image, sight } = game.map;
     const open4 = new Set(floor);
     const shut = new Set(game.map.things.filter((t) => t.kind === "door" && !t.open).map((t) => `${t.x},${t.y}`));
-    const isOpen = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows && !shut.has(`${x},${y}`) && (image ? sight?.[y][x] !== "0" : open4.has(`${x},${y}`));
+    const isOpen = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows2 && !shut.has(`${x},${y}`) && (image ? sight?.[y][x] !== "0" : open4.has(`${x},${y}`));
     const fits = (x, y) => {
       for (let i = 0; i < token.size; i++) {
         for (let j = 0; j < token.size; j++) if (!isOpen(x + i, y + j)) return false;
@@ -2055,9 +2055,9 @@
   var editing = null;
   var waitingFor = null;
   var updateThing = (thing, fields2) => change({ type: "updateThing", id: thing.id, fields: fields2 });
-  function addThing(kind, square) {
-    if (kind === "stairs") waitingFor = square;
-    change({ type: "addThing", kind, ...square });
+  function addThing(kind2, square) {
+    if (kind2 === "stairs") waitingFor = square;
+    change({ type: "addThing", kind: kind2, ...square });
   }
   function editThing(thing) {
     editing = thing;
@@ -2070,7 +2070,7 @@
     fillSpots(thing.toThing);
     dialog6.showModal();
   }
-  function fillSpots(chosen2) {
+  function fillSpots(chosen3) {
     const map = game.maps.find(({ id }) => id === mapSelect.value);
     spotSelect.closest("label").hidden = !map;
     const others = map?.stairs.filter(({ id }) => id !== editing?.id) ?? [];
@@ -2081,7 +2081,7 @@
         return new Option(same.length > 1 ? `${name} ${same.findIndex((other) => other.id === id) + 1}` : name, id);
       })
     );
-    spotSelect.value = chosen2;
+    spotSelect.value = chosen3;
     if (spotSelect.selectedIndex < 0) spotSelect.value = "";
   }
   mapSelect.onchange = () => fillSpots("");
@@ -2343,10 +2343,10 @@
     $("zoom-in").onclick = () => zoomButton(1.25);
     $("zoom-out").onclick = () => zoomButton(0.8);
     let shown2 = "";
-    function showWholeMap(id, cols, rows) {
+    function showWholeMap(id, cols, rows2) {
       if (shown2 === id || !scroller.clientWidth) return false;
       shown2 = id;
-      const fits = Math.min((scroller.clientWidth - 40) / cols, (scroller.clientHeight - 40) / rows);
+      const fits = Math.min((scroller.clientWidth - 40) / cols, (scroller.clientHeight - 40) / rows2);
       exact = Math.floor(Math.max(26, Math.min(48, fits)));
       rules.setCell(exact);
       scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) / 2;
@@ -2362,6 +2362,286 @@
     }
     return { showWholeMap, centreOn };
   }
+
+  // web/src/looks.ts
+  var SQUARES = 8;
+  var DOTS = 48;
+  var SIZE = SQUARES * DOTS;
+  function random(x, y, seed) {
+    let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 1274126177);
+    n = Math.imul(n ^ n >>> 13, 1103515245);
+    return ((n ^ n >>> 16) >>> 0) / 4294967296;
+  }
+  var mod = (n, m) => (n % m + m) % m;
+  var smooth = (t) => t * t * (3 - 2 * t);
+  var step = (from, to, n) => smooth(Math.max(0, Math.min(1, (n - from) / (to - from))));
+  function noise(u, v, across, down, seed) {
+    const x = u * across;
+    const y = v * down;
+    const x0 = Math.floor(x);
+    const y0 = Math.floor(y);
+    const fx = smooth(x - x0);
+    const fy = smooth(y - y0);
+    const at = (i, j) => random(mod(x0 + i, across), mod(y0 + j, down), seed);
+    return (at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fy) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fy;
+  }
+  function rough(u, v, hills, seed) {
+    let sum = 0;
+    let height = 0.5;
+    for (let i = 0; i < 4; i++) {
+      sum += noise(u, v, hills << i, hills << i, seed + i) * height;
+      height /= 2;
+    }
+    return sum / 0.9375;
+  }
+  function stones(u, v, across, seed) {
+    const x = u * across;
+    const y = v * across;
+    let near = 9;
+    let next = 9;
+    let id = 0;
+    for (let j = Math.floor(y) - 1; j <= Math.floor(y) + 1; j++) {
+      for (let i = Math.floor(x) - 1; i <= Math.floor(x) + 1; i++) {
+        const a = mod(i, across);
+        const b = mod(j, across);
+        const away = Math.hypot(i + 0.15 + 0.7 * random(a, b, seed) - x, j + 0.15 + 0.7 * random(a, b, seed + 1) - y);
+        if (away < near) {
+          next = near;
+          near = away;
+          id = random(a, b, seed + 2);
+        } else if (away < next) next = away;
+      }
+    }
+    return { middle: near, edge: next - near, id };
+  }
+  function rows(u, v, across, down, shift, seed) {
+    const row2 = Math.floor(v * down);
+    const x = u * across + row2 * shift + (shift ? 0 : random(row2, 7, seed) * across);
+    const column = Math.floor(x);
+    return {
+      id: random(mod(column, across), row2, seed),
+      // In dots from the nearest side.
+      side: Math.min(x - column, 1 - (x - column)) * SIZE / across,
+      top: Math.min(v * down - row2, 1 - (v * down - row2)) * SIZE / down
+    };
+  }
+  var mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  var light = (c, by) => [c[0] * by, c[1] * by, c[2] * by];
+  var PLAIN = { floor: "#fbfdfe", rock: "#2d6d9e" };
+  var FLOORS = [
+    { name: "cobblestone", label: "Cobbles", paint(u, v) {
+      const { middle, edge, id } = stones(u + (noise(u, v, 32, 32, 5) - 0.5) * 8e-3, v, 24, 1);
+      const stone = light(mix([146, 143, 136], [176, 170, 158], id), 1.08 - middle * 0.32 + (rough(u, v, 32, 3) - 0.5) * 0.22);
+      return mix([84, 79, 72], stone, step(0.03, 0.17, edge));
+    } },
+    { name: "tiles", label: "Stone tiles", paint(u, v) {
+      const { id, side, top } = rows(u, v, 8, 8, 0.5, 11);
+      const tile = light(mix([172, 168, 158], [196, 190, 177], id), 0.86 + rough(u, v, 8, 12) * 0.28);
+      const crack = Math.abs(rough(u, v, 6, 17) - 0.5) < 6e-3 ? 0.35 : 0;
+      return mix(tile, [94, 89, 80], Math.max(crack, 1 - step(0.7, 2.6, Math.min(side, top))));
+    } },
+    { name: "bricks", label: "Bricks", paint(u, v) {
+      const { id, side, top } = rows(u, v, 16, 32, 0.5, 21);
+      const brick = light(mix([164, 92, 70], [190, 122, 94], id), 0.84 + rough(u, v, 32, 22) * 0.32);
+      return mix([186, 172, 154], brick, step(0.4, 1.5, Math.min(side, top)));
+    } },
+    { name: "wood", label: "Wood", paint(u, v) {
+      const { id, side, top } = rows(u, v, 3, 24, 0, 31);
+      const grain = noise(u, v + (noise(u, v, 12, 24, 34) - 0.5) * 0.015, 10, 192, 32) * 0.6 + noise(u, v, 24, 384, 33) * 0.4;
+      const plank = light(mix([156, 111, 68], [186, 140, 90], id), 0.8 + grain * 0.36);
+      return mix([74, 48, 28], plank, step(0.2, 1.3, Math.min(side, top)));
+    } },
+    { name: "dirt", label: "Dirt", paint(u, v) {
+      const ground = mix([126, 93, 62], [168, 131, 91], step(0.25, 0.75, rough(u, v, 8, 41)));
+      const { middle, id } = stones(u, v, 20, 45);
+      const pebble = id > 0.8 ? 1 - step(0.1, 0.22, middle) : 0;
+      return mix(light(ground, 0.9 + noise(u, v, 128, 128, 43) * 0.2), light([176, 160, 138], 1.1 - middle), pebble);
+    } },
+    { name: "grass", label: "Grass", paint(u, v) {
+      const ground = mix([92, 132, 62], [136, 168, 84], step(0.25, 0.75, rough(u, v, 8, 51)));
+      const blades = noise(u + (noise(u, v, 48, 48, 54) - 0.5) * 0.02, v, 160, 56, 52) * 0.6 + noise(u, v, 96, 40, 53) * 0.4;
+      return light(ground, 0.72 + blades * 0.54);
+    } },
+    { name: "sand", label: "Sand", paint(u, v) {
+      const wave = Math.sin((v * 40 + (rough(u, v, 6, 61) - 0.5) * 9) * Math.PI * 2);
+      return light(mix([214, 188, 138], [231, 209, 163], rough(u, v, 8, 62)), 0.97 + wave * 0.025 + (noise(u, v, 192, 192, 63) - 0.5) * 0.07);
+    } },
+    { name: "snow", label: "Snow", paint(u, v) {
+      return light(mix([206, 220, 233], [248, 251, 253], step(0.25, 0.7, rough(u, v, 6, 71))), 0.985 + noise(u, v, 160, 160, 72) * 0.03);
+    } },
+    { name: "water", label: "Water", paint(u, v) {
+      const bend = (rough(u, v, 8, 81) - 0.5) * 0.06;
+      const { edge } = stones(u + bend, v + bend, 10, 82);
+      return mix(mix([66, 132, 164], [92, 160, 186], rough(u, v, 6, 83)), [176, 218, 228], (1 - step(0, 0.13, edge)) * 0.6);
+    } },
+    { name: "lava", label: "Lava", paint(u, v) {
+      const bend = (rough(u, v, 8, 91) - 0.5) * 0.07;
+      const { edge } = stones(u + bend, v - bend, 11, 92);
+      const crust = light([92, 50, 40], 0.7 + rough(u, v, 32, 93) * 0.6);
+      const glow = 1 - step(0.02, 0.32, edge);
+      return mix(crust, mix([214, 72, 20], [255, 196, 70], glow), step(0.1, 0.7, glow));
+    } }
+  ];
+  var ROCKS = [
+    { name: "rock", label: "Rock", paint(u, v) {
+      const bend = (rough(u, v, 12, 101) - 0.5) * 0.09;
+      const { middle, edge, id } = stones(u + bend, v + bend, 7, 102);
+      const stone = light(mix([84, 80, 76], [106, 101, 95], id), 1.1 - middle * 0.35 + (rough(u, v, 24, 103) - 0.5) * 0.5);
+      return mix([48, 45, 43], stone, 0.35 + 0.65 * step(0, 0.12, edge));
+    } },
+    { name: "blocks", label: "Stone blocks", paint(u, v) {
+      const { id, side, top } = rows(u, v, 12, 16, 0.5, 111);
+      const block = light(mix([88, 84, 80], [118, 112, 104], id), 0.78 + rough(u, v, 24, 112) * 0.42);
+      return mix([46, 43, 40], block, step(0.5, 2.6, Math.min(side, top)));
+    } },
+    { name: "earth", label: "Earth", paint(u, v) {
+      const { middle, id } = stones(u, v, 18, 123);
+      const pebble = id > 0.72 ? 1 - step(0.12, 0.28, middle) : 0;
+      return mix(light(mix([66, 47, 34], [98, 72, 51], rough(u, v, 10, 121)), 0.86 + noise(u, v, 96, 96, 122) * 0.28), [122, 108, 92], pebble);
+    } },
+    { name: "forest", label: "Forest", paint(u, v) {
+      const bend = (noise(u, v, 72, 72, 131) - 0.5) * 0.035;
+      const { middle, edge, id } = stones(u + bend, v - bend, 9, 132);
+      const tree = light(mix([44, 84, 44], [84, 120, 54], id), 1.28 - middle * 0.9 + (noise(u, v, 88, 88, 133) - 0.5) * 0.5);
+      return mix([20, 38, 24], tree, step(0, 0.2, edge));
+    } },
+    { name: "sea", label: "Deep water", paint(u, v) {
+      const bend = (rough(u, v, 8, 141) - 0.5) * 0.08;
+      const { edge } = stones(u + bend, v + bend, 8, 142);
+      return mix(mix([24, 66, 100], [38, 88, 124], rough(u, v, 6, 143)), [84, 142, 170], (1 - step(0, 0.1, edge)) * 0.45);
+    } },
+    { name: "dark", label: "Darkness", paint(u, v) {
+      return light([26, 25, 32], 0.7 + rough(u, v, 6, 151) * 0.6);
+    } }
+  ];
+  var finished = /* @__PURE__ */ new Map();
+  function texture(look) {
+    let canvas2 = finished.get(look.name);
+    if (canvas2) return canvas2;
+    canvas2 = make("canvas", { width: SIZE, height: SIZE });
+    const pen = canvas2.getContext("2d");
+    const dots = pen.createImageData(SIZE, SIZE);
+    for (let y = 0; y < SIZE; y++) {
+      for (let x = 0; x < SIZE; x++) {
+        const at = (y * SIZE + x) * 4;
+        dots.data.set(look.paint(x / SIZE, y / SIZE), at);
+        dots.data[at + 3] = 255;
+      }
+    }
+    pen.putImageData(dots, 0, 0);
+    finished.set(look.name, canvas2);
+    return canvas2;
+  }
+  var SOFT = ["water", "lava", "sand", "dirt", "grass", "snow"];
+  function drawGround(pen, cell2, cols, tall, floor, lookAt) {
+    const fill = (look, path) => {
+      const pattern = pen.createPattern(texture(look), "repeat");
+      pattern.setTransform(new DOMMatrix().scale(cell2 / DOTS));
+      pen.fillStyle = pattern;
+      pen.fill(path);
+    };
+    const squares = { floor: /* @__PURE__ */ new Map(), rock: /* @__PURE__ */ new Map() };
+    const looks = /* @__PURE__ */ new Map();
+    for (let y = 0; y < tall; y++) {
+      for (let x = 0; x < cols; x++) {
+        const key = `${x},${y}`;
+        const open4 = floor.has(key);
+        let name = lookAt(key, open4);
+        if (!(open4 ? FLOORS : ROCKS).some((look) => look.name === name)) name = "";
+        const list3 = squares[open4 ? "floor" : "rock"];
+        if (!list3.has(name)) list3.set(name, []);
+        list3.get(name).push([x, y]);
+        if (open4) looks.set(key, name);
+      }
+    }
+    const outline = (list3) => {
+      const path = new Path2D();
+      for (const [x, y] of list3) path.rect(x * cell2, y * cell2, cell2, cell2);
+      return path;
+    };
+    pen.fillStyle = PLAIN.rock;
+    pen.fillRect(0, 0, cols * cell2, tall * cell2);
+    for (const look of ROCKS) if (squares.rock.has(look.name)) fill(look, outline(squares.rock.get(look.name)));
+    pen.fillStyle = PLAIN.floor;
+    pen.fill(outline(squares.floor.get("") ?? []));
+    const order2 = (name) => SOFT.indexOf(name);
+    for (const look of [...FLOORS].sort((a, b) => order2(a.name) - order2(b.name))) {
+      const list3 = squares.floor.get(look.name);
+      if (!list3) continue;
+      const path = outline(list3);
+      if (SOFT.includes(look.name)) {
+        for (const [x, y] of list3) {
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const other = looks.get(`${x + dx},${y + dy}`);
+            if (other === void 0 || other === look.name || order2(other) > order2(look.name)) continue;
+            for (let i = 0; i < 5; i++) {
+              const along = (i + 0.5) / 5;
+              const middleX = (x + (dx ? dx > 0 ? 1 : 0 : along)) * cell2;
+              const middleY = (y + (dy ? dy > 0 ? 1 : 0 : along)) * cell2;
+              const size = (0.07 + 0.12 * random(x * 5 + i, y * 4 + dx + dy * 2, 9)) * cell2;
+              path.moveTo(middleX + size, middleY);
+              path.arc(middleX, middleY, size, 0, Math.PI * 2);
+            }
+          }
+        }
+      }
+      fill(look, path);
+    }
+    pen.fillStyle = "rgb(20 14 8 / .13)";
+    for (const [key, name] of looks) {
+      if (!name) continue;
+      const [x, y] = key.split(",").map(Number);
+      for (const width of [0.08, 0.17]) {
+        const side = width * cell2;
+        if (!floor.has(`${x},${y - 1}`)) pen.fillRect(x * cell2, y * cell2, cell2, side * 1.4);
+        if (!floor.has(`${x - 1},${y}`)) pen.fillRect(x * cell2, y * cell2, side, cell2);
+        if (!floor.has(`${x + 1},${y}`)) pen.fillRect((x + 1) * cell2 - side, y * cell2, side, cell2);
+        if (!floor.has(`${x},${y + 1}`)) pen.fillRect(x * cell2, (y + 1) * cell2 - side, cell2, side);
+      }
+    }
+  }
+  var chosen2 = { floor: "", rock: "" };
+  var chosenLook = (open4) => chosen2[open4 ? "floor" : "rock"];
+  var kind = null;
+  function showLooks(tool2) {
+    kind = tool2 === "move" ? null : tool2 === "dig" ? "floor" : "rock";
+    draw8();
+  }
+  function draw8() {
+    $("looks").hidden = !kind || !!game.map.image;
+    if (!kind || game.map.image) return;
+    const now = kind;
+    const list3 = now === "floor" ? FLOORS : ROCKS;
+    $("swatches").setAttribute("aria-label", now === "floor" ? "What the floor is made of" : "What the rock is made of");
+    if ($("swatches").dataset.kind === now) {
+      for (const button of $("swatches").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.value === chosen2[now]));
+      return;
+    }
+    $("swatches").dataset.kind = now;
+    $("swatches").replaceChildren(...[null, ...list3].map((look) => {
+      const button = make("button", {
+        value: look?.name ?? "",
+        textContent: look?.label ?? "Plain",
+        onclick: () => {
+          chosen2[now] = look?.name ?? "";
+          draw8();
+        }
+      });
+      button.setAttribute("aria-pressed", String(button.value === chosen2[now]));
+      button.style.setProperty("--look", look ? "none" : `linear-gradient(${PLAIN[now]}, ${PLAIN[now]})`);
+      if (look) setTimeout(() => button.style.setProperty("--look", `url(${swatch(look)})`));
+      return button;
+    }));
+  }
+  function swatch(look) {
+    const small = make("canvas", { width: DOTS * 3, height: DOTS * 3 });
+    small.getContext("2d").drawImage(texture(look), 0, 0);
+    return small.toDataURL();
+  }
+  $("look-all").onclick = () => {
+    if (kind) change({ type: "paintAll", open: kind === "floor", kind: chosen2[kind] });
+  };
+  on("map", draw8);
 
   // web/src/map.ts
   var board = $("board");
@@ -2383,20 +2663,20 @@
   var plan = null;
   var justDragged = false;
   var stroke = /* @__PURE__ */ new Set();
-  var COLORS = { rock: "#2d6d9e", floor: "#fbfdfe", line: "#b5d3e6", wall: "#123a5a", dark: "#0d2233" };
+  var COLORS = { line: "#b5d3e6", wall: "#123a5a", dark: "#0d2233" };
   var seen = (x, y) => game.map.sight?.[y]?.[x] ?? "3";
   function drawMap() {
-    const { cols, rows, image } = game.map;
+    const { cols, rows: rows2, image } = game.map;
     const floor = new Set(game.map.floor);
     for (const key of stroke) {
       if (tool === "dig") floor.add(key);
       else floor.delete(key);
     }
     board.style.width = `${cols * cell}px`;
-    board.style.height = `${rows * cell}px`;
+    board.style.height = `${rows2 * cell}px`;
     board.style.setProperty("--cell", `${cell}px`);
     canvas.width = cols * cell;
-    canvas.height = rows * cell;
+    canvas.height = rows2 * cell;
     const pen = canvas.getContext("2d");
     const picture = $("map-image");
     picture.hidden = !image;
@@ -2404,23 +2684,24 @@
       const src = `/map-image/${image.id}`;
       if (picture.getAttribute("src") !== src) picture.src = src;
       pen.strokeStyle = "rgba(18, 58, 90, .35)";
-      for (let x = 0; x <= cols; x++) line(pen, x, 0, x, rows);
-      for (let y = 0; y <= rows; y++) line(pen, 0, y, cols, y);
+      for (let x = 0; x <= cols; x++) line(pen, x, 0, x, rows2);
+      for (let y = 0; y <= rows2; y++) line(pen, 0, y, cols, y);
       drawShadows(pen);
       return;
     }
-    pen.fillStyle = COLORS.rock;
-    pen.fillRect(0, 0, canvas.width, canvas.height);
-    const open4 = [...floor].map((key) => key.split(",").map(Number)).filter(([x, y]) => x < cols && y < rows);
+    const lookAt = (key, open5) => {
+      if (stroke.has(key)) return chosenLook(open5);
+      return game.map.paint?.[key] ?? (open5 ? game.map.floorLook : game.map.rockLook);
+    };
+    drawGround(pen, cell, cols, rows2, floor, lookAt);
+    const open4 = [...floor].map((key) => key.split(",").map(Number)).filter(([x, y]) => x < cols && y < rows2);
     for (const [x, y] of open4) {
-      pen.fillStyle = COLORS.floor;
-      pen.fillRect(x * cell, y * cell, cell, cell);
-      pen.strokeStyle = COLORS.line;
+      pen.strokeStyle = lookAt(`${x},${y}`, true) ? "rgb(20 15 10 / .22)" : COLORS.line;
       pen.lineWidth = 1;
       pen.strokeRect(x * cell + 0.5, y * cell + 0.5, cell, cell);
     }
     const isWall = (x, y) => !floor.has(`${x},${y}`) && (game.dm || seen(x, y) !== "0");
-    pen.strokeStyle = COLORS.wall;
+    pen.strokeStyle = game.map.rockLook ? "#1b1714" : COLORS.wall;
     pen.lineWidth = 3;
     pen.lineCap = "square";
     for (const [x, y] of open4) {
@@ -2444,9 +2725,9 @@
     pen.globalAlpha = 1;
   }
   function drawReach() {
-    const { cols, rows } = game.map;
+    const { cols, rows: rows2 } = game.map;
     reachCanvas.width = cols;
-    reachCanvas.height = rows;
+    reachCanvas.height = rows2;
     const token = game.tokens[selected];
     const feet = token ? feetLeft(token) : null;
     if (feet === null) return;
@@ -2752,12 +3033,12 @@
       return;
     }
     const token = game.tokens[tokenAt(event)?.dataset.id ?? ""];
-    const step = STEPS[event.key];
-    if (!token || !step || !canMoveNow(token)) return;
+    const step2 = STEPS[event.key];
+    if (!token || !step2 || !canMoveNow(token)) return;
     event.preventDefault();
     const at = placeOf(token);
-    const x = Math.max(0, at.x + step[0]);
-    const y = Math.max(0, at.y + step[1]);
+    const x = Math.max(0, at.x + step2[0]);
+    const y = Math.max(0, at.y + step2[1]);
     const walks = !game.dm || inFight(token) && !movesFreely();
     const feet = walks ? walkableFrom(token).get(`${x},${y}`) ?? Infinity : FEET;
     if (feet > moveLimit(token) || feet === Infinity) return;
@@ -2801,7 +3082,7 @@
   function finishDigging() {
     if (!digging) return;
     digging = false;
-    change({ type: "carve", cells: [...stroke], open: tool === "dig" });
+    change({ type: "carve", cells: [...stroke], open: tool === "dig", kind: chosenLook(tool === "dig") });
     stroke.clear();
   }
   board.addEventListener("pointerup", finishDigging);
@@ -2812,6 +3093,7 @@
       board.dataset.tool = tool;
       for (const b of toolButtons) b.setAttribute("aria-pressed", String(b === button));
       if (tool !== "move") selectOnly([]);
+      showLooks(tool);
     };
   }
   var camera = startCamera({
@@ -2858,14 +3140,14 @@
   }
   function freeSquare() {
     const middle = viewCentre();
-    const { cols, rows, image } = game.map;
+    const { cols, rows: rows2, image } = game.map;
     const floor = new Set(game.map.floor);
     const covered = (x, y) => Object.values(game.tokens).some(
       (t) => x >= t.x && x < t.x + t.size && y >= t.y && y < t.y + t.size
     );
     let best = middle, bestDistance = Infinity;
     for (let x = 0; x < cols; x++) {
-      for (let y = 0; y < rows; y++) {
+      for (let y = 0; y < rows2; y++) {
         const distance = Math.hypot(x - middle.x, y - middle.y);
         if (distance < bestDistance && !covered(x, y) && (image || floor.has(`${x},${y}`))) {
           best = { x, y };
@@ -2957,7 +3239,7 @@
   var startButton = $("start-combat");
   var nextButton = $("next-turn");
   var dashButton = $("dash");
-  function draw8() {
+  function draw9() {
     const { combat } = game;
     $("turns").hidden = !combat;
     startButton.hidden = !!combat;
@@ -2997,7 +3279,7 @@
         input.blur();
         change({ type: "setInitiative", id: entry.tokenId, value });
       };
-      input.onblur = () => setTimeout(draw8);
+      input.onblur = () => setTimeout(draw9);
       item2.append(input);
     } else {
       const number3 = document.createElement("span");
@@ -3054,7 +3336,7 @@
       button("Free interaction", "free", entry.usedFree)
     ]);
   }
-  for (const topic of ["combat", "tokens", "characters"]) on(topic, draw8);
+  for (const topic of ["combat", "tokens", "characters"]) on(topic, draw9);
 
   // web/src/maps.ts
   var list2 = $("map-list");
@@ -3062,7 +3344,7 @@
   var newName = $("new-map-name");
   var settings = $("map-settings");
   var nameOf = (id) => game.maps.find((map) => map.id === id)?.name ?? "";
-  function draw9() {
+  function draw10() {
     if (!game.dm) return;
     const here = game.map.id;
     refill(list2, game.maps.map(({ id, name, party: party2 }) => {
@@ -3115,7 +3397,7 @@
   nameInput3.onchange = () => {
     if (nameInput3.value.trim()) change({ type: "renameMap", id: game.map.id, name: nameInput3.value });
   };
-  nameInput3.onblur = () => setTimeout(draw9);
+  nameInput3.onblur = () => setTimeout(draw10);
   $("delete-map").onclick = () => {
     if (confirm(`Delete \u201C${nameOf(game.map.id)}\u201D and all the monsters on it?`)) {
       change({ type: "deleteMap", id: game.map.id });
@@ -3124,8 +3406,8 @@
   document.addEventListener("pointerdown", (event) => {
     if (settings.open && !settings.contains(event.target)) settings.open = false;
   });
-  on("maps", draw9);
-  on("map", draw9);
+  on("maps", draw10);
+  on("map", draw10);
   var undoButton = $("undo");
   undoButton.onclick = () => change({ type: "undo" });
   on("undo", () => {
@@ -3167,7 +3449,7 @@ Code: ${game.code}`;
   var left = /* @__PURE__ */ new Set();
   var party = () => Object.values(game.characters).filter((c) => c.ownerId).sort((a, b) => a.name.localeCompare(b.name));
   var slainXP = () => game.progress.slain.reduce((sum, monster) => sum + monster.xp, 0);
-  function draw10() {
+  function draw11() {
     if (!game.dm) return;
     const { slain } = game.progress;
     const many = slain.length === 1 ? slain[0].name : `${slain.length} monsters`;
@@ -3220,7 +3502,7 @@ Code: ${game.code}`;
       change({ type: "setStartLevel", value: Number(startLevel.value), on: true });
     }
   };
-  for (const topic of ["progress", "combat", "characters"]) on(topic, draw10);
+  for (const topic of ["progress", "combat", "characters"]) on(topic, draw11);
 
   // web/src/watch.ts
   var onlyFlagged = $("watch-flagged");
@@ -3230,15 +3512,15 @@ Code: ${game.code}`;
     item2.classList.toggle("flag", change2.flag);
     return item2;
   }
-  function draw11() {
+  function draw12() {
     if (!game.dm) return;
     const list3 = game.watch.filter((change2) => change2.flag || !onlyFlagged.checked);
     $("no-watch").hidden = list3.length > 0;
     $("watch-list").replaceChildren(...list3.slice(-300).reverse().map(row));
   }
-  onlyFlagged.onchange = draw11;
+  onlyFlagged.onchange = draw12;
   on("watch", (message) => {
-    draw11();
+    draw12();
     if (message?.type === "watch" && message.change.flag && !$("side-watch").offsetParent) {
       toast(`${message.change.character} ${message.change.text}`);
     }

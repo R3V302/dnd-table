@@ -28,6 +28,12 @@ To try both at once, open the second one in a private window. Your game is saved
 | Move them together (DM) | Drag any of the selected tokens |
 | Clear the selection | Click an empty part of the map |
 
+## Floors and walls (DM)
+
+Click "Dig rooms" or "Fill with rock" and choose what it's made of: cobbles, grass, wood, water, forest and more. Then drag over the map. Digging over a room that is already open only changes its look. "Use on the whole map" does it everywhere at once.
+
+It's only how things look. Water and lava don't slow or hurt anybody by themselves. Maps with your own picture don't use these.
+
 ## Several maps (DM)
 
 Open "Map settings" to make more maps and switch between them. Each map keeps its own monsters, fight, picture and explored rooms.

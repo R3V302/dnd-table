@@ -77,6 +77,11 @@ type Map struct {
 	Floor []string  `json:"floor"` // open squares, written as "x,y"
 	Image *MapImage `json:"image"` // nil when there is no picture
 
+	// What it's made of, see looks.go. Empty means plain.
+	FloorLook string            `json:"floorLook"`
+	RockLook  string            `json:"rockLook"`
+	Paint     map[string]string `json:"paint"` // squares that look different, by "x,y"
+
 	Vision   bool     `json:"vision"`   // players only see what their character sees
 	Explored []string `json:"explored"` // squares the party has seen
 

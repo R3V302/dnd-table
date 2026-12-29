@@ -5,6 +5,7 @@ package main
 // would also throw away what the players did in the meantime.
 
 import (
+	"maps"
 	"slices"
 	"time"
 )
@@ -139,6 +140,7 @@ func (t *Table) undoMap(label string, from *Player) {
 	before.Floor = slices.Clone(before.Floor)
 	before.Explored = slices.Clone(before.Explored)
 	before.Things = slices.Clone(before.Things)
+	before.Paint = maps.Clone(before.Paint)
 	places := map[string][2]int{}
 	for id, token := range t.scene.Tokens {
 		places[id] = [2]int{token.X, token.Y}

@@ -10,7 +10,7 @@ export const game = {
   you: '',        // this browser tab
   personId: '',   // which person you are, or empty for the DM
   dm: false,
-  map: { id: '', cols: 30, rows: 19, floor: [], image: null, vision: false, sight: null, start: null, things: [] } as GameMap,
+  map: { id: '', cols: 30, rows: 19, floor: [], image: null, floorLook: '', rockLook: '', paint: null, vision: false, sight: null, start: null, things: [] } as GameMap,
   tokens: {} as Record<string, Token>,
   characters: {} as Record<string, Character>,
   monsters: {} as Record<string, Monster>, // always empty for players

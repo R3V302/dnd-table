@@ -12,6 +12,7 @@ import { aimAt, isAiming } from './spells';
 import { marks, openConditions } from './conditions';
 import { areaAt, areaText, clickThing, thingAt } from './things';
 import { toast } from './toast';
+import { chosenLook, drawGround, showLooks } from './looks';
 import { FEET, canMoveNow, feetLeft, inFight, moveLimit, movesFreely, walkableFrom } from './movement';
 
 const board = $('board');
@@ -51,7 +52,7 @@ const stroke = new Set<string>(); // squares touched while digging
 
 // ---------- Drawing the map ----------
 
-const COLORS = { rock: '#2d6d9e', floor: '#fbfdfe', line: '#b5d3e6', wall: '#123a5a', dark: '#0d2233' };
+const COLORS = { line: '#b5d3e6', wall: '#123a5a', dark: '#0d2233' };
 
 // How well a square is seen: '0' never, '1' remembered, '2' dimly, '3' clearly.
 const seen = (x: number, y: number) => game.map.sight?.[y]?.[x] ?? '3';
@@ -82,20 +83,21 @@ function drawMap() {
     return;
   }
 
-  pen.fillStyle = COLORS.rock;
-  pen.fillRect(0, 0, canvas.width, canvas.height);
+  const lookAt = (key: string, open: boolean) => {
+    if (stroke.has(key)) return chosenLook(open);
+    return game.map.paint?.[key] ?? (open ? game.map.floorLook : game.map.rockLook);
+  };
+  drawGround(pen, cell, cols, rows, floor, lookAt);
   const open = [...floor].map((key) => key.split(',').map(Number)).filter(([x, y]) => x < cols && y < rows);
   for (const [x, y] of open) {
-    pen.fillStyle = COLORS.floor;
-    pen.fillRect(x * cell, y * cell, cell, cell);
-    pen.strokeStyle = COLORS.line;
+    pen.strokeStyle = lookAt(`${x},${y}`, true) ? 'rgb(20 15 10 / .22)' : COLORS.line;
     pen.lineWidth = 1;
     pen.strokeRect(x * cell + 0.5, y * cell + 0.5, cell, cell);
   }
   // A wall goes wherever an open square meets rock. A player may not know yet
   // what is on the other side, and then we don't draw one.
   const isWall = (x: number, y: number) => !floor.has(`${x},${y}`) && (game.dm || seen(x, y) !== '0');
-  pen.strokeStyle = COLORS.wall;
+  pen.strokeStyle = game.map.rockLook ? '#1b1714' : COLORS.wall;
   pen.lineWidth = 3;
   pen.lineCap = 'square';
   for (const [x, y] of open) {
@@ -538,7 +540,7 @@ function dig(event: PointerEvent) {
 function finishDigging() {
   if (!digging) return;
   digging = false;
-  change({ type: 'carve', cells: [...stroke], open: tool === 'dig' });
+  change({ type: 'carve', cells: [...stroke], open: tool === 'dig', kind: chosenLook(tool === 'dig') });
   stroke.clear();
 }
 board.addEventListener('pointerup', finishDigging);
@@ -552,6 +554,7 @@ for (const button of toolButtons) {
     board.dataset.tool = tool;
     for (const b of toolButtons) b.setAttribute('aria-pressed', String(b === button));
     if (tool !== 'move') selectOnly([]);
+    showLooks(tool);
   };
 }
 

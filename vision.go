@@ -10,6 +10,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"math"
 )
 
@@ -311,6 +312,7 @@ func (t *Table) mapFor(p *Player) object {
 	m := t.scene.Map
 	view := object{
 		"id": t.scene.ID, "cols": m.Cols, "rows": m.Rows, "floor": m.Floor, "image": m.Image,
+		"floorLook": m.FloorLook, "rockLook": m.RockLook, "paint": maps.Clone(m.Paint),
 		"vision": m.Vision, "sight": nil, "start": nil, "things": t.describeAreas(p, m.Things),
 	}
 	if p.dm { // the DM sees all, plus what the party sees
@@ -359,6 +361,7 @@ func (t *Table) mapFor(p *Player) object {
 		}
 	}
 	view["things"], view["floor"] = things, floor
+	view["paint"] = m.paintFor(knows, secretDoors)
 	if m.Vision {
 		view["sight"] = sight.rows()
 	}

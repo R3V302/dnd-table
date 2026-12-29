@@ -56,7 +56,7 @@ type Message struct {
 	Casting Casting        `json:"casting"` // aim, cast
 	Amounts map[string]int `json:"amounts"` // settleCast: damage by token id
 
-	Kind  string `json:"kind"`  // addThing
+	Kind  string `json:"kind"`  // addThing, and the look for carve and paintAll
 	Token string `json:"token"` // useThing
 	With  string `json:"with"`  // what it costs: "", "action" or "bonus"
 
@@ -139,7 +139,11 @@ func (t *Table) handle(m Message, from *Player) {
 		t.duplicate(m.IDs, from)
 	case "carve":
 		t.undoMap("digging", from)
+		t.paint(m.Cells, m.Open, m.Kind)
 		t.carve(m.Cells, m.Open)
+	case "paintAll":
+		t.undoMap("change the ground", from)
+		t.paintAll(m.Open, m.Kind)
 	case "resizeMap":
 		t.undoMap("change the size", from)
 		t.resizeMap(m.Cols, m.Rows)
