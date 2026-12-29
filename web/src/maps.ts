@@ -5,7 +5,6 @@ import { $, make, refill } from './dom';
 import { game, on, change } from './net';
 
 const list = $('map-list');
-const bringParty = $<HTMLInputElement>('bring-party');
 const nameInput = $<HTMLInputElement>('map-name');
 const newName = $<HTMLInputElement>('new-map-name');
 const settings = $<HTMLDetailsElement>('map-settings');
@@ -16,8 +15,8 @@ function draw() {
   if (!game.dm) return;
   const here = game.map.id;
 
-  refill(list, game.maps.map(({ id, name }) => {
-    const notes = [id === game.live ? 'the players are here' : '', id === here ? 'you are here' : ''];
+  refill(list, game.maps.map(({ id, name, party }) => {
+    const notes = [party.join(', '), id === here ? 'you are here' : ''];
     const open = make('button', {
       className: 'mob', disabled: id === here, onclick: () => change({ type: 'viewMap', id }),
     }, make('span', { className: 'mob-name' }, name, make('small', {}, notes.filter(Boolean).join(', '))));
@@ -25,8 +24,8 @@ function draw() {
     open.dataset.key = `open ${id}`;
     const item = make('li', {}, open);
     item.classList.toggle('current', id === here);
-    if (id !== game.live) {
-      const show = make('button', { textContent: 'Take players', onclick: () => takePlayers(id) });
+    if (id !== game.live || game.maps.some((map) => map.id !== id && map.party.length)) {
+      const show = make('button', { textContent: 'Take everybody', onclick: () => takePlayers(id) });
       show.dataset.key = `show ${id}`;
       show.setAttribute('aria-label', `Take the players to ${name}`);
       item.append(show);
@@ -35,19 +34,33 @@ function draw() {
   }));
 
   if (document.activeElement !== nameInput) nameInput.value = nameOf(here);
-  $('delete-map').hidden = here === game.live;
-  $('elsewhere').hidden = here === game.live;
-  $('elsewhere-text').textContent =
-    `You’re preparing “${nameOf(here)}”. The players are on “${nameOf(game.live)}”.`;
+  $('delete-map').hidden = here === game.live || !!game.maps.find((map) => map.id === here)?.party.length;
+
+  // The party can be spread over several maps, so always say who is elsewhere.
+  const away = game.maps.filter((map) => map.id !== here && map.party.length);
+  const nobodyHere = !game.maps.find((map) => map.id === here)?.party.length;
+  $('elsewhere').hidden = away.length === 0 && here === game.live;
+  $('elsewhere-text').textContent = (nobodyHere ? `You’re preparing “${nameOf(here)}”. ` : '')
+    + (away.length ? '' : `New players start on “${nameOf(game.live)}”.`)
+    + away.map((map) => `${map.party.join(' and ')} ${map.party.length > 1 ? 'are' : 'is'} on “${map.name}”.`).join(' ');
+  refill($('elsewhere-buttons'), [
+    ...(away.length ? away : game.maps.filter((map) => map.id === game.live && map.id !== here)).map((map) => {
+      const go = make('button', {
+        textContent: away.length > 1 ? `Go to “${map.name}”` : 'Go there',
+        onclick: () => change({ type: 'viewMap', id: map.id }),
+      });
+      go.dataset.key = map.id;
+      return go;
+    }),
+    make('button', { textContent: 'Take everybody here', className: 'primary', onclick: () => takePlayers(here) }),
+  ]);
 }
 
 function takePlayers(id: string) {
   settings.open = false;
-  change({ type: 'showMap', id, on: bringParty.checked });
+  change({ type: 'showMap', id });
 }
 
-$('elsewhere-show').onclick = () => takePlayers(game.map.id);
-$('elsewhere-back').onclick = () => change({ type: 'viewMap', id: game.live });
 
 $('new-map').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -62,7 +75,7 @@ nameInput.onchange = () => {
 nameInput.onblur = () => setTimeout(draw);
 
 $('delete-map').onclick = () => {
-  if (confirm(`Delete “${nameOf(game.map.id)}” and all the monsters on it? This can't be undone.`)) {
+  if (confirm(`Delete “${nameOf(game.map.id)}” and all the monsters on it?`)) {
     change({ type: 'deleteMap', id: game.map.id });
   }
 };

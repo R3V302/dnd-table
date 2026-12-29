@@ -9,8 +9,8 @@ func (t *Table) canSeeToken(p *Player, token *Token) bool {
 	if p.dm {
 		return true
 	}
-	if !t.isLive() {
-		return false // the DM is still preparing this map
+	if t.sceneOf(p) != t.scene {
+		return false // they are somewhere else, and don't know this map
 	}
 	if t.ownsToken(p, token) {
 		return true

@@ -8,6 +8,7 @@ import { openMonster } from './monsters';
 import { openMapMenu, openTokenMenu } from './menu';
 import { amountIn, describe, hurtTokens, numbersOf } from './health';
 import { startCamera } from './camera';
+import { clickThing, thingAt } from './things';
 import { FEET, canMoveNow, feetLeft, inFight, moveLimit, movesFreely, walkableFrom } from './movement';
 
 const board = $('board');
@@ -485,6 +486,11 @@ layer.addEventListener('keydown', (event) => {
   drawTokens();
 });
 
+function isOnBoard({ clientX, clientY }: MouseEvent) {
+  const box = board.getBoundingClientRect();
+  return clientX >= box.left && clientX < box.right && clientY >= box.top && clientY < box.bottom;
+}
+
 // ---------- Digging rooms ----------
 
 let digging = false;
@@ -534,7 +540,10 @@ const camera = startCamera({
   isBusy: () => drag !== null || digging,
   canPan: (event) => tool === 'move' && !tokenAt(event),
   canBoxSelect: isAdding,
-  onEmptyClick: () => selectOnly([]),
+  onEmptyClick(event) {
+    const thing = isOnBoard(event) && thingAt(squareAt(event));
+    if (thing) clickThing(thing); else selectOnly([]);
+  },
   onBox(left, top, right, bottom) {
     // Only monsters, so you don't hide or move the player they surround. Shift
     // and click still adds a player.
@@ -656,7 +665,10 @@ on('map', () => {
   $('forget').hidden = !game.map.vision;
   drawMap();
   drawTokens();
-  camera.showWholeMap(game.map.id, game.map.cols, game.map.rows);
+  if (camera.showWholeMap(game.map.id, game.map.cols, game.map.rows) && !game.dm) {
+    const mine = Object.values(game.tokens).find(canEditToken);
+    if (mine) camera.centreOn(mine.x, mine.y);
+  }
 });
 on('tokens', (message) => {
   if (message?.type === 'added' && message.collection === 'tokens' && message.by === game.you) {

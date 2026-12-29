@@ -76,6 +76,11 @@ func newGround(m Map) Ground {
 			g.open[y][x] = true
 		}
 	}
+	for _, thing := range m.Things {
+		if m.blocks(thing) && thing.X < m.Cols && thing.Y < m.Rows {
+			g.open[thing.Y][thing.X] = false
+		}
+	}
 	return g
 }
 
@@ -208,29 +213,38 @@ func (s Sight) remember(party Sight) {
 	}
 }
 
-// lightLevels works out how brightly each square is lit by what people carry.
+// lightLevels works out how brightly each square is lit, by what people carry
+// and by the lights on the map.
 func (t *Table) lightLevels(g Ground) Sight {
 	light := newSight(t.scene.Map)
 	for _, token := range t.scene.Tokens {
-		character, found := t.room.Characters[token.CharacterID]
-		if !found || !character.Light || token.Hidden {
-			continue
+		if c := t.room.Characters[token.CharacterID]; c != nil && c.Light && !token.Hidden {
+			g.shine(light, token.X, token.Y, brightLight, dimLight)
 		}
-		for y := max(0, token.Y-dimLight); y <= min(g.rows-1, token.Y+dimLight); y++ {
-			for x := max(0, token.X-dimLight); x <= min(g.cols-1, token.X+dimLight); x++ {
-				away := distance(token.X, token.Y, x, y)
-				if away > dimLight || !g.isOpen(x, y) || !g.canSee(token.X, token.Y, x, y) {
-					continue
-				}
-				if away <= brightLight {
-					light.raise(x, y, seenBright)
-				} else {
-					light.raise(x, y, seenDim)
-				}
-			}
+	}
+	for _, thing := range t.scene.Map.Things {
+		if thing.Kind == "light" && thing.Lit {
+			bright := thing.Radius / feetPerSquare
+			g.shine(light, thing.X, thing.Y, bright, 2*bright)
 		}
 	}
 	return light
+}
+
+func (g Ground) shine(light Sight, fromX, fromY, bright, dim int) {
+	for y := max(0, fromY-dim); y <= min(g.rows-1, fromY+dim); y++ {
+		for x := max(0, fromX-dim); x <= min(g.cols-1, fromX+dim); x++ {
+			away := distance(fromX, fromY, x, y)
+			if away > float64(dim) || !g.isOpen(x, y) || !g.canSee(fromX, fromY, x, y) {
+				continue
+			}
+			if away <= float64(bright) {
+				light.raise(x, y, seenBright)
+			} else {
+				light.raise(x, y, seenDim)
+			}
+		}
+	}
 }
 
 // distance is slightly generous, so that light looks round and not pointy.
@@ -297,31 +311,47 @@ func (t *Table) mapFor(p *Player) object {
 	m := t.scene.Map
 	view := object{
 		"id": t.scene.ID, "cols": m.Cols, "rows": m.Rows, "floor": m.Floor, "image": m.Image,
-		"vision": m.Vision, "sight": nil, "start": nil,
+		"vision": m.Vision, "sight": nil, "start": nil, "things": append([]Thing{}, m.Things...),
 	}
-	if p.dm {
+	if p.dm { // the DM sees all, plus what the party sees
 		view["start"] = m.Start
-	}
-	if !m.Vision {
+		if m.Vision {
+			view["sight"] = t.scene.partySight.rows()
+		}
 		return view
 	}
-	if p.dm {
-		view["sight"] = t.scene.partySight.rows() // the DM sees all, plus what the party sees
-		return view
-	}
+
 	sight, found := t.scene.sights[p.personID]
-	if !found { // no character on the map, so only the party's memory
+	if m.Vision && !found { // no character on the map, so only the party's memory
 		sight = newSight(m)
 		sight.remember(t.scene.partySight)
 	}
+	knows := func(x, y int) bool {
+		return x < m.Cols && y < m.Rows && (!m.Vision || sight[y][x] > unknown)
+	}
+	secretDoors := map[string]bool{}
+	things := []Thing{}
+	for _, thing := range m.Things {
+		if thing.Secret {
+			if m.blocks(thing) {
+				secretDoors[cellKey(thing.X, thing.Y)] = true
+			}
+		} else if knows(thing.X, thing.Y) {
+			// Where it leads and whether it's locked, you find out by trying.
+			thing.ToMap, thing.ToThing, thing.Locked = "", "", false
+			things = append(things, thing)
+		}
+	}
 	floor := []string{}
 	for _, cell := range m.Floor {
-		if x, y, ok := parseCell(cell); ok && x < m.Cols && y < m.Rows && sight[y][x] > unknown {
+		if x, y, ok := parseCell(cell); ok && knows(x, y) && !secretDoors[cell] {
 			floor = append(floor, cell)
 		}
 	}
-	view["floor"] = floor
-	view["sight"] = sight.rows()
+	view["things"], view["floor"] = things, floor
+	if m.Vision {
+		view["sight"] = sight.rows()
+	}
 	return view
 }
 

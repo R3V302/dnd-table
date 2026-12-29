@@ -35,12 +35,64 @@ func newScene(name string, floor []string) *Scene {
 	}
 }
 
-// sceneOf is the scene a player is looking at.
+// sceneOf is the scene a player is looking at. The DM can choose, and players
+// follow their character.
 func (t *Table) sceneOf(p *Player) *Scene {
-	if scene := t.room.Scenes[p.sceneID]; scene != nil && p.dm {
+	if scene := t.room.Scenes[p.sceneID]; scene != nil {
 		return scene
 	}
 	return t.room.Scenes[t.room.Live]
+}
+
+// homeOf is where a person's character is. With characters on several maps, you
+// stay where you are for as long as one is there. Without any, you are with the
+// party.
+func (t *Table) homeOf(personID, now string) *Scene {
+	ids := []string{now, t.room.Live}
+	for id := range t.room.Scenes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids[2:]) // so that the answer is always the same
+	for _, id := range ids {
+		if scene := t.room.Scenes[id]; scene != nil && t.hasCharacterOf(scene, personID) {
+			return scene
+		}
+	}
+	return t.room.Scenes[t.room.Live]
+}
+
+func (t *Table) hasCharacterOf(scene *Scene, personID string) bool {
+	for _, token := range scene.Tokens {
+		if c := t.room.Characters[token.CharacterID]; c != nil && c.OwnerID != "" && c.OwnerID == personID {
+			return true
+		}
+	}
+	return false
+}
+
+// followCharacters runs after every change. When somebody's character is on
+// another map now, their screen goes there too.
+func (t *Table) followCharacters() {
+	for _, p := range t.players {
+		if !p.dm {
+			if home := t.homeOf(p.personID, p.sceneID); home.ID != p.sceneID {
+				t.enter(p, home)
+			}
+		}
+	}
+	t.sendMaps()
+}
+
+// partyOn lists the players' characters on a map.
+func (t *Table) partyOn(scene *Scene) []string {
+	names := []string{}
+	for _, token := range scene.Tokens {
+		if c := t.room.Characters[token.CharacterID]; c != nil && c.OwnerID != "" {
+			names = append(names, c.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // in does something in another scene, and then comes back to this one.
@@ -50,8 +102,6 @@ func (t *Table) in(scene *Scene, do func()) {
 	do()
 	t.scene = before
 }
-
-func (t *Table) isLive() bool { return t.scene.ID == t.room.Live }
 
 // here lists the players who are looking at this scene.
 func (t *Table) here() []*Player {
@@ -98,9 +148,9 @@ func (t *Table) sceneMessage(m Message, from *Player) {
 		if scene == nil {
 			return
 		}
-		t.goLive(scene, m.On, from)
+		t.goLive(scene, from)
 	case "deleteMap":
-		if scene == nil || scene.ID == t.room.Live {
+		if scene == nil || scene.ID == t.room.Live || len(t.partyOn(scene)) > 0 {
 			return // the players are there
 		}
 		monsters := map[string]*Monster{}
@@ -131,36 +181,34 @@ func room(x, y, width, height int) []string {
 	return floor
 }
 
-// goLive takes the players to another map. With bringParty, their characters
-// come along.
-func (t *Table) goLive(next *Scene, bringParty bool, from *Player) {
-	old := t.room.Scenes[t.room.Live]
-	if old != next {
-		var party []*Token
-		if bringParty {
-			t.in(old, func() {
-				for id, token := range t.scene.Tokens {
-					if c := t.room.Characters[token.CharacterID]; c != nil && c.OwnerID != "" {
-						party = append(party, token)
-						t.removeToken(id)
-					}
-				}
-			})
+// goLive takes the whole party to a map, wherever they are now.
+func (t *Table) goLive(next *Scene, from *Player) {
+	var party []*Token
+	for _, scene := range t.room.Scenes {
+		if scene == next {
+			continue // they are there already
 		}
-		slices.SortFunc(party, func(a, b *Token) int { return strings.Compare(a.Name, b.Name) })
-		t.room.Live = next.ID
-		t.in(next, func() {
-			for _, token := range party {
-				t.takeFromOtherMaps(token.CharacterID)
-				t.removeCharacterToken(token.CharacterID)
-				t.arriveAtStart(token)
+		t.in(scene, func() {
+			for id, token := range t.scene.Tokens {
+				if c := t.room.Characters[token.CharacterID]; c != nil && c.OwnerID != "" {
+					party = append(party, token)
+					t.removeToken(id)
+				}
 			}
 		})
 	}
-	for _, p := range t.players {
-		if !p.dm || p == from || t.sceneOf(p) == next {
-			t.enter(p, next)
+	slices.SortFunc(party, func(a, b *Token) int { return strings.Compare(a.Name, b.Name) })
+	t.room.Live = next.ID
+	t.in(next, func() {
+		for _, token := range party {
+			t.removeCharacterToken(token.CharacterID)
+			t.arriveAtStart(token)
+			t.tell("tokens", token.ID, nil, "")
 		}
+		t.look()
+	})
+	if t.sceneOf(from) != next {
+		t.enter(from, next)
 	}
 }
 
@@ -224,6 +272,13 @@ func (t *Table) enter(p *Player, scene *Scene) {
 }
 
 type mapName struct {
+	ID     string      `json:"id"`
+	Name   string      `json:"name"`
+	Party  []string    `json:"party"`  // the players' characters there
+	Stairs []stairName `json:"stairs"` // to link other stairs to
+}
+
+type stairName struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
@@ -234,7 +289,13 @@ func (t *Table) mapsFor(p *Player) object {
 	list := []mapName{}
 	if p.dm {
 		for _, scene := range t.room.Scenes {
-			list = append(list, mapName{scene.ID, scene.Name})
+			stairs := []stairName{}
+			for _, thing := range scene.Map.Things {
+				if thing.Kind == "stairs" {
+					stairs = append(stairs, stairName{thing.ID, thing.Name})
+				}
+			}
+			list = append(list, mapName{scene.ID, scene.Name, t.partyOn(scene), stairs})
 		}
 		slices.SortFunc(list, func(a, b mapName) int {
 			return strings.Compare(strings.ToLower(a.Name)+a.ID, strings.ToLower(b.Name)+b.ID)

@@ -52,6 +52,10 @@ type Message struct {
 	Mode string `json:"mode"` // advantage or disadvantage
 	Real bool   `json:"real"` // Value is what real dice show
 
+	Kind  string `json:"kind"`  // addThing
+	Token string `json:"token"` // useThing
+	With  string `json:"with"`  // what it costs: "", "action" or "bonus"
+
 	IDs   []string `json:"ids"`   // hurt, duplicate
 	Count int      `json:"count"` // deploy
 	X     int      `json:"x"`
@@ -66,6 +70,7 @@ func (t *Table) handle(m Message, from *Player) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.scene = t.sceneOf(from)
+	defer t.followCharacters()
 
 	switch m.Type {
 	case "add":
@@ -74,10 +79,12 @@ func (t *Table) handle(m Message, from *Player) {
 		t.update(m, from)
 	case "remove":
 		t.remove(m, from)
-	case "startCombat", "endCombat", "nextTurn", "dash", "joinCombat", "leaveCombat", "setInitiative":
+	case "startCombat", "endCombat", "nextTurn", "dash", "joinCombat", "leaveCombat", "setInitiative", "spend":
 		t.combatMessage(m, from)
 	case "roll":
 		t.roll(m, from)
+	case "useThing":
+		t.useThing(m, from)
 	case "hurt":
 		t.hurt(m, from)
 	}
@@ -96,6 +103,12 @@ func (t *Table) handle(m Message, from *Player) {
 	case "setStart":
 		t.scene.Map.Start = &Spot{clamp(m.X, 0, t.scene.Map.Cols-1), clamp(m.Y, 0, t.scene.Map.Rows-1)}
 		t.mapChanged()
+	case "addThing":
+		t.addThing(m, from)
+	case "updateThing":
+		t.updateThing(m, from)
+	case "removeThing":
+		t.removeThing(m, from)
 	case "deploy":
 		t.deploy(m, from)
 	case "moveGroup":

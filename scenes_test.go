@@ -85,20 +85,6 @@ func TestTheChangeOfMapBringsTheParty(t *testing.T) {
 	}
 }
 
-func TestACharacterIsOnOneMapAtATime(t *testing.T) {
-	table, _ := testTable()
-	table.room.Characters["hero"].OwnerID = "sam"
-	table.scene.Tokens["hero-token"] = &Token{ID: "hero-token", CharacterID: "hero", Name: "Hero", Size: 1, X: 3, Y: 3}
-	dm, sam := sit(table, ""), sit(table, "sam")
-	first := table.scene
-	table.handle(Message{Type: "addMap", Name: "Cave"}, dm)
-	table.handle(Message{Type: "showMap", ID: sceneNamed(table, "Cave").ID}, dm) // the party stays behind
-	table.handle(Message{Type: "add", Collection: "tokens", Fields: json.RawMessage(`{"characterId":"hero"}`)}, sam)
-	if first.Tokens["hero-token"] != nil || len(sceneNamed(table, "Cave").Tokens) != 1 {
-		t.Error("the hero is in two places")
-	}
-}
-
 func TestOldSavesBecomeTheFirstMap(t *testing.T) {
 	dir := t.TempDir()
 	old := `{"code":"aaaa","dmCode":"bbbb","people":{},"characters":{},"monsters":{},

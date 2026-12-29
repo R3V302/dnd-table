@@ -38,8 +38,9 @@ export const canMoveNow = (token: Token) =>
 export function walkableFrom(token: Token): Map<string, number> {
   const { cols, rows, floor, image, sight } = game.map;
   const open = new Set(floor);
+  const shut = new Set(game.map.things.filter((t) => t.kind === 'door' && !t.open).map((t) => `${t.x},${t.y}`));
   const isOpen = (x: number, y: number) =>
-    x >= 0 && y >= 0 && x < cols && y < rows
+    x >= 0 && y >= 0 && x < cols && y < rows && !shut.has(`${x},${y}`)
     && (image ? sight?.[y][x] !== '0' : open.has(`${x},${y}`));
   const fits = (x: number, y: number) => {
     for (let i = 0; i < token.size; i++) {

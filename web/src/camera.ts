@@ -15,7 +15,7 @@ interface Rules {
   isBusy(): boolean;                        // moving a token or digging
   canPan(event: PointerEvent): boolean;
   canBoxSelect(event: PointerEvent): boolean;
-  onEmptyClick(): void;
+  onEmptyClick(event: PointerEvent): void;
   // The box, counted in squares.
   onBox(left: number, top: number, right: number, bottom: number): void;
 }
@@ -82,7 +82,7 @@ export function startCamera(rules: Rules) {
       const { left, top, right, bottom } = boxFrom(gesture, event);
       rules.onBox(left / cell, top / cell, right / cell, bottom / cell);
     } else if (gesture.kind === 'pan' && !gesture.moved && event.button === 0) {
-      rules.onEmptyClick();
+      rules.onEmptyClick(event);
     }
     stop();
   });
@@ -174,14 +174,24 @@ export function startCamera(rules: Rules) {
 
   // Start with the map in the middle, and as much of it in view as is readable.
   function showWholeMap(id: string, cols: number, rows: number) {
-    if (shown === id || !scroller.clientWidth) return;
+    if (shown === id || !scroller.clientWidth) return false;
     shown = id;
     const fits = Math.min((scroller.clientWidth - 40) / cols, (scroller.clientHeight - 40) / rows);
     exact = Math.floor(Math.max(26, Math.min(48, fits)));
     rules.setCell(exact);
     scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) / 2;
     scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) / 2;
+    return true;
   }
 
-  return { showWholeMap };
+  // Put a square in the middle of the screen.
+  function centreOn(x: number, y: number) {
+    const cell = rules.getCell();
+    const view = scroller.getBoundingClientRect();
+    const map = board.getBoundingClientRect();
+    scroller.scrollLeft += map.left + (x + 0.5) * cell - (view.left + view.width / 2);
+    scroller.scrollTop += map.top + (y + 0.5) * cell - (view.top + view.height / 2);
+  }
+
+  return { showWholeMap, centreOn };
 }

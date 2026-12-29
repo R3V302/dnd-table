@@ -1,6 +1,6 @@
 // The bar with everybody's turns, shown during a fight.
 
-import { $ } from './dom';
+import { $, make, refill } from './dom';
 import { game, on, change, canEditToken } from './net';
 import { feetLeft } from './movement';
 import { hasPlan, showToken } from './map';
@@ -35,9 +35,7 @@ function draw() {
   nextButton.hidden = !mine;
   nextButton.textContent = game.dm ? 'Next turn' : 'End my turn';
   dashButton.hidden = !mine || feet === null;
-  // A dash costs your action, so players get one. The DM can give more.
-  dashButton.disabled = !game.dm && !!entry?.dashed;
-  dashButton.textContent = dashButton.disabled ? 'Dashed' : 'Dash';
+  drawActions(entry, mine);
 
   // Don't rebuild the list while somebody is typing a number in it.
   if (!(document.activeElement instanceof HTMLInputElement && order.contains(document.activeElement))) {
@@ -91,6 +89,37 @@ nextButton.onclick = () => {
   if (hasPlan() && !confirm('You haven’t confirmed your move. End your turn without it?')) return;
   change({ type: 'nextTurn', id: game.combat?.turnOf ?? '' });
 };
-dashButton.onclick = () => change({ type: 'dash', id: game.combat?.turnOf ?? '' });
+dashButton.onclick = () => {
+  const entry = game.combat?.order.find((item) => item.tokenId === game.combat?.turnOf);
+  if (!entry) return;
+  if (game.dm || !entry.usedAction) return change({ type: 'dash', id: entry.tokenId, with: 'action' });
+  if (confirm('Your action is gone. Dash with your bonus action? Only some characters can, such as a rogue.')) {
+    change({ type: 'dash', id: entry.tokenId, with: 'bonus' });
+  }
+};
+
+// What the one whose turn it is can still do. The app ticks these off for
+// dashing and doors. For the rest, such as attacks, you click them yourself.
+function drawActions(entry: TurnEntry | undefined, mine: boolean) {
+  const box = $('actions');
+  box.hidden = !entry || !mine;
+  if (!entry || !mine) return;
+  dashButton.disabled = !game.dm && entry.usedAction && entry.usedBonus;
+  const button = (label: string, what: 'action' | 'bonus' | 'free', used: boolean) => {
+    const element = make('button', {
+      textContent: label, title: used ? 'Used. Click to get it back.' : 'Click when you use it',
+      onclick: () => change({ type: 'spend', id: entry.tokenId, with: what, on: !used }),
+    });
+    element.dataset.key = what;
+    element.setAttribute('aria-pressed', String(used));
+    element.setAttribute('aria-label', `${label}, ${used ? 'used' : 'not used yet'}`);
+    return element;
+  };
+  refill(box, [
+    button('Action', 'action', entry.usedAction),
+    button('Bonus action', 'bonus', entry.usedBonus),
+    button('Free interaction', 'free', entry.usedFree),
+  ]);
+}
 
 for (const topic of ['combat', 'tokens', 'characters'] as const) on(topic, draw);

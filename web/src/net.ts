@@ -10,7 +10,7 @@ export const game = {
   you: '',        // this browser tab
   personId: '',   // which person you are, or empty for the DM
   dm: false,
-  map: { id: '', cols: 30, rows: 19, floor: [], image: null, vision: false, sight: null, start: null } as GameMap,
+  map: { id: '', cols: 30, rows: 19, floor: [], image: null, vision: false, sight: null, start: null, things: [] } as GameMap,
   tokens: {} as Record<string, Token>,
   characters: {} as Record<string, Character>,
   monsters: {} as Record<string, Monster>, // always empty for players
@@ -32,7 +32,7 @@ export function canEditToken(token: Token) {
   return game.dm || (!!character && canEditCharacter(character));
 }
 
-type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters' | 'monsters' | 'log' | 'maps' | 'undo' | 'code'
+type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters' | 'monsters' | 'log' | 'maps' | 'undo' | 'code' | 'note'
   | 'selection'; // from map.ts, when other tokens are selected
 type Listener = (message?: ServerMessage) => void;
 
@@ -120,6 +120,9 @@ function receive(message: ServerMessage) {
     case 'map':
       game.map = message.map;
       tell('map', message);
+      break;
+    case 'note':
+      tell('note', message);
       break;
     case 'undo':
       game.undo = message.label;

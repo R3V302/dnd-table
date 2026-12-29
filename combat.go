@@ -22,6 +22,11 @@ type TurnEntry struct {
 	Initiative int    `json:"initiative"`
 	Moved      int    `json:"moved"`  // feet walked this round
 	Dashed     int    `json:"dashed"` // extra feet from dashing this round
+
+	// Spent this turn.
+	UsedAction bool `json:"usedAction"`
+	UsedBonus  bool `json:"usedBonus"`
+	UsedFree   bool `json:"usedFree"` // the free interaction with an object
 }
 
 // turnEntry is a token's place in the fight, or nil if it isn't in one.
@@ -84,6 +89,8 @@ func (t *Table) nextTurn() {
 		}
 	}
 	c.TurnOf = c.Order[place].TokenID
+	next := c.Order[place]
+	next.UsedAction, next.UsedBonus, next.UsedFree = false, false, false
 }
 
 func (t *Table) leaveCombat(tokenID string) {
@@ -128,10 +135,19 @@ func (t *Table) combatMessage(m Message, from *Player) {
 			}
 		case "dash":
 			if theirTurn && m.ID == c.TurnOf {
-				// Once for players. The DM can allow more, such as for a rogue.
-				if entry := t.turnEntry(c.TurnOf); entry != nil && (from.dm || entry.Dashed == 0) {
+				// It takes an action, or a bonus action for some characters.
+				with := m.With
+				if with != "bonus" {
+					with = "action"
+				}
+				if entry := t.turnEntry(c.TurnOf); entry != nil && t.pay(turnToken, with, from) {
+					*entry.used(with) = true
 					entry.Dashed += t.speedOf(turnToken)
 				}
+			}
+		case "spend": // tick off or give back an action by hand
+			if entry := t.turnEntry(m.ID); entry != nil && t.canEditToken(from, t.scene.Tokens[m.ID]) {
+				*entry.used(m.With) = m.On
 			}
 		case "joinCombat":
 			if from.dm && t.scene.Tokens[m.ID] != nil && t.turnEntry(m.ID) == nil {
@@ -179,14 +195,15 @@ func (t *Table) combatFor(p *Player) any {
 			continue
 		}
 		// How far a monster walked is only for the DM.
-		moved, dashed := 0, 0
+		spent := TurnEntry{}
 		if t.canEditToken(p, token) || token.CharacterID != "" {
-			moved, dashed = entry.Moved, entry.Dashed
+			spent = *entry
 		}
 		order = append(order, object{
 			"tokenId": entry.TokenID, "initiative": entry.Initiative,
 			"name": t.nameFor(p, token), "canEdit": t.canEditToken(p, token),
-			"moved": moved, "dashed": dashed,
+			"moved": spent.Moved, "dashed": spent.Dashed,
+			"usedAction": spent.UsedAction, "usedBonus": spent.UsedBonus, "usedFree": spent.UsedFree,
 		})
 		if entry.TokenID == c.TurnOf {
 			turnOf = c.TurnOf

@@ -81,7 +81,7 @@ func (t *Table) logFor(p *Player) []Entry {
 func (t *Table) audience(token *Token) []string {
 	list := []string{}
 	for id := range t.room.People {
-		if t.canSeeToken(&Player{personID: id}, token) {
+		if t.canSeeToken(&Player{personID: id, sceneID: t.homeOf(id, "").ID}, token) {
 			list = append(list, id)
 		}
 	}
