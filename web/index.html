@@ -125,6 +125,7 @@
       <div id="side-tabs" class="group" role="group" aria-label="Panel">
         <button data-side-tab="characters">Characters</button>
         <button data-side-tab="party">Party</button>
+        <button data-side-tab="dice">Dice</button>
         <button data-side-tab="monsters" class="dm-only">Monsters</button>
       </div>
 
@@ -140,6 +141,27 @@
       <section id="side-party">
         <p id="no-party">No party yet. Characters show up here once a player has one.</p>
         <ul id="party-list" class="cards"></ul>
+      </section>
+
+      <section id="side-dice">
+        <div id="quick-dice" role="group" aria-label="Roll one die"></div>
+        <form id="roll-form">
+          <label>Roll <input id="roll-text" placeholder="2d6+3" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+          <button class="primary">Roll</button>
+        </form>
+        <p id="roll-error" role="alert"></p>
+        <div class="group" role="group" aria-label="Next d20">
+          <button data-mode="" aria-pressed="true">Normal</button>
+          <button data-mode="advantage" aria-pressed="false">Advantage</button>
+          <button data-mode="disadvantage" aria-pressed="false">Disadvantage</button>
+        </div>
+        <div class="checks">
+          <label class="check"><input id="real-dice" type="checkbox"> I roll real dice</label>
+          <label class="check dm-only"><input id="secret-rolls" type="checkbox"> Secret rolls</label>
+        </div>
+        <h2>Log</h2>
+        <p id="no-log">Nothing yet. Roll a die, or click a skill or attack on a sheet.</p>
+        <ol id="log"></ol>
       </section>
 
       <section id="side-monsters">
@@ -177,6 +199,19 @@
       </section>
     </aside>
   </div>
+
+  <div id="toasts" role="log" aria-label="Latest rolls"></div>
+
+  <dialog id="real-dialog">
+    <form method="dialog">
+      <p id="real-title"></p>
+      <label><span id="real-label"></span><input id="real-value" type="number" inputmode="numeric" required></label>
+      <div class="sheet-end">
+        <button class="primary" value="ok">Add to the log</button>
+        <button type="button" id="real-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
 
   <div id="menu" hidden></div>
 

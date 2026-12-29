@@ -148,7 +148,8 @@ summary::-webkit-details-marker { display: none; }
 #picker button { flex: none; }
 #sheet-fields { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
 /* Somebody else's sheet: easy to read, nothing to press */
-#sheet-fields:disabled .mark { opacity: 1; }
+#sheet-fields:disabled :is(.mark button, .ability-roll) { opacity: 1; }
+#sheet-fields:disabled .attacks { display: none; }
 #sheet-fields:disabled :is(input, textarea) { background: transparent; }
 #sheet-fields:disabled :is(.hp-change, .sheet-end) { display: none; }
 #sheet h2 { font-size: 22px; line-height: 1.2; margin-top: 8px; }
@@ -171,11 +172,16 @@ summary::-webkit-details-marker { display: none; }
 .abilities input { padding: 4px; text-align: center; }
 .abilities .mark { grid-column: 1 / -1; }
 
-.mark { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 36px; padding: 3px 7px; border-color: transparent; text-align: left; font-size: 16px; }
-.mark span::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 7px; border: 1.5px solid var(--deep); border-radius: 50%; }
-.mark[data-level="proficient"] span::before { background: var(--deep); }
-.mark[data-level="expertise"] span::before { background: var(--deep); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--deep); }
+.mark { display: flex; align-items: center; min-height: 36px; font-size: 16px; }
+.mark button, .ability-roll { border-color: transparent; background: none; }
+.circle { flex: none; width: 30px; min-height: 34px; padding: 0; display: grid; place-items: center; }
+.circle::before { content: ''; width: 12px; height: 12px; border: 1.5px solid var(--deep); border-radius: 50%; }
+.mark[data-level="proficient"] .circle::before { background: var(--deep); }
+.mark[data-level="expertise"] .circle::before { background: var(--deep); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--deep); }
+.roll { flex: 1; min-width: 0; min-height: 34px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 3px 6px 3px 2px; text-align: left; }
 .mark:not([data-level="none"]) output { font-weight: 700; }
+.ability-roll { justify-self: start; min-height: 0; padding: 0 4px; margin-left: -4px; font-size: 28px; font-weight: 700; line-height: 1.1; }
+.abilities.small .ability-roll { justify-self: center; margin: 0; font-size: 21px; }
 .mark small { color: #48718e; font-size: 13px; }
 .hint { font-size: 15px; }
 .hint output { font-weight: 700; }
@@ -187,9 +193,9 @@ summary::-webkit-details-marker { display: none; }
 #side-tabs button:hover { background: var(--wash); color: var(--deep); }
 #side-tabs { margin-bottom: 14px; }
 [data-side="characters"] [data-side-tab="characters"], [data-side="party"] [data-side-tab="party"],
-[data-side="monsters"] [data-side-tab="monsters"] { background: var(--deep); color: var(--paper); }
+[data-side="dice"] [data-side-tab="dice"], [data-side="monsters"] [data-side-tab="monsters"] { background: var(--deep); color: var(--paper); }
 body:not([data-side="characters"]) #side-characters, body:not([data-side="party"]) #side-party,
-body:not([data-side="monsters"]) #side-monsters { display: none; }
+body:not([data-side="dice"]) #side-dice, body:not([data-side="monsters"]) #side-monsters { display: none; }
 #side-monsters > div, #monster-form { display: grid; gap: 14px; }
 #side-monsters > div > button { justify-self: start; }
 #side-monsters h2 { font-size: 22px; line-height: 1.2; margin-top: 8px; }
@@ -244,6 +250,41 @@ li .mob { flex: 1; min-width: 0; }
 textarea { field-sizing: content; min-height: 88px; max-height: 60vh; }
 #mob-delete { color: var(--blood); border-color: var(--blood); }
 
+/* Dice */
+#side-dice { display: grid; gap: 14px; }
+#side-dice h2 { font-size: 22px; line-height: 1.2; margin-top: 8px; }
+#quick-dice { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+#quick-dice button { padding: 5px 0; min-height: 46px; font-weight: 700; }
+#roll-form { display: flex; gap: 8px; align-items: end; }
+#roll-form label { flex: 1; }
+#log { margin: 0; padding: 0; list-style: none; }
+#log li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+#log li > b { font-size: 26px; line-height: 1; font-variant-numeric: tabular-nums; }
+#log li.secret { border-left: 4px dashed var(--line); padding-left: 10px; }
+.log-text { overflow-wrap: anywhere; line-height: 1.25; }
+.log-text small { display: block; color: #3d617b; font-size: 14px; }
+.log-damage { grid-column: 1 / -1; display: flex; gap: 6px; }
+.log-damage button { min-height: 32px; padding: 2px 10px; }
+.natural-20 { color: #1f7a45; }
+.natural-1 { color: var(--blood); }
+
+.attacks { display: grid; gap: 8px; }
+.attacks:empty { display: none; }
+.attacks p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.attacks b { flex-basis: 100%; }
+.attacks button { min-height: 34px; padding: 3px 10px; font-size: 16px; }
+
+#toasts { position: fixed; z-index: 40; left: 14px; bottom: 14px; display: grid; gap: 6px; justify-items: start; pointer-events: none; }
+#toasts p { display: flex; align-items: center; gap: 12px; max-width: min(380px, calc(100vw - 28px)); padding: 8px 14px; background: var(--deep); color: var(--paper); line-height: 1.25; }
+#toasts b { font-size: 30px; line-height: 1; }
+#toasts .natural-20 { color: #8ce0ae; }
+#toasts .natural-1 { color: #ffab9f; }
+#real-dialog { width: min(360px, calc(100vw - 32px)); padding: 22px; border: 4px solid var(--deep); background: var(--paper); color: var(--deep); }
+#real-dialog::backdrop { background: rgb(13 34 51 / .55); }
+#real-dialog form { display: grid; gap: 14px; }
+#real-title { font-weight: 700; font-size: 20px; }
+#real-value { font-size: 27px; }
+
 /* Right-click menu */
 #menu { position: fixed; z-index: 50; width: 250px; display: grid; padding: 6px; background: var(--paper); border: 2px solid var(--deep); }
 #menu > p { padding: 4px 8px 8px; font-weight: 700; line-height: 1.25; }
@@ -271,6 +312,7 @@ textarea { field-sizing: content; min-height: 88px; max-height: 60vh; }
   [data-view="map"] nav [data-show="map"], [data-view="characters"] nav [data-show="characters"] { background: var(--paper); color: var(--deep); }
   [data-view="map"] #sheet-side, [data-view="characters"] #map-side { display: none; }
   #sheet-side { border-left: 0; }
+  #side-tabs button { padding: 5px 9px; }
   #tools { padding: 8px; }
   #tools button, #tools summary { padding: 5px 9px; }
   .popover { position: fixed; top: 110px; left: 12px; right: 12px; width: auto; }

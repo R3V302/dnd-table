@@ -10,14 +10,14 @@ import (
 const feetPerSquare = 5
 
 type Combat struct {
-	Round  int      `json:"round"`
-	TurnOf string   `json:"turnOf"` // id of the token whose turn it is
-	Moved  int      `json:"moved"`  // feet walked this turn
-	Dashed int      `json:"dashed"` // extra feet from dashing this turn
-	Order  []*Entry `json:"order"`  // highest initiative first
+	Round  int          `json:"round"`
+	TurnOf string       `json:"turnOf"` // id of the token whose turn it is
+	Moved  int          `json:"moved"`  // feet walked this turn
+	Dashed int          `json:"dashed"` // extra feet from dashing this turn
+	Order  []*TurnEntry `json:"order"`  // highest initiative first
 }
 
-type Entry struct {
+type TurnEntry struct {
 	TokenID    string `json:"tokenId"`
 	Initiative int    `json:"initiative"`
 }
@@ -42,12 +42,12 @@ func (t *Table) joinCombat(tokenID string) {
 	} else if m := t.room.Monsters[token.MonsterID]; m != nil {
 		roll += modifier(m.Dex)
 	}
-	t.room.Combat.Order = append(t.room.Combat.Order, &Entry{TokenID: tokenID, Initiative: roll})
+	t.room.Combat.Order = append(t.room.Combat.Order, &TurnEntry{TokenID: tokenID, Initiative: roll})
 	t.room.Combat.sort()
 }
 
 func (c *Combat) sort() {
-	slices.SortStableFunc(c.Order, func(a, b *Entry) int { return b.Initiative - a.Initiative })
+	slices.SortStableFunc(c.Order, func(a, b *TurnEntry) int { return b.Initiative - a.Initiative })
 }
 
 func modifier(score int) int {
@@ -56,7 +56,7 @@ func modifier(score int) int {
 
 func (t *Table) nextTurn() {
 	c := t.room.Combat
-	place := slices.IndexFunc(c.Order, func(e *Entry) bool { return e.TokenID == c.TurnOf })
+	place := slices.IndexFunc(c.Order, func(e *TurnEntry) bool { return e.TokenID == c.TurnOf })
 	if place++; place >= len(c.Order) {
 		place = 0
 		c.Round++
@@ -73,7 +73,7 @@ func (t *Table) leaveCombat(tokenID string) {
 	if c.TurnOf == tokenID && len(c.Order) > 1 {
 		t.nextTurn()
 	}
-	c.Order = slices.DeleteFunc(c.Order, func(e *Entry) bool { return e.TokenID == tokenID })
+	c.Order = slices.DeleteFunc(c.Order, func(e *TurnEntry) bool { return e.TokenID == tokenID })
 	if len(c.Order) == 0 {
 		t.room.Combat = nil
 	}
@@ -265,7 +265,7 @@ func (t *Table) countWalk(token *Token, toX, toY int) {
 }
 
 func (t *Table) isInCombat(tokenID string) bool {
-	return slices.ContainsFunc(t.room.Combat.Order, func(e *Entry) bool { return e.TokenID == tokenID })
+	return slices.ContainsFunc(t.room.Combat.Order, func(e *TurnEntry) bool { return e.TokenID == tokenID })
 }
 
 // arrive finds a place for a character that a player puts on the map: next to a

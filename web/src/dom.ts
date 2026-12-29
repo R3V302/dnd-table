@@ -24,3 +24,13 @@ export function refill(list: HTMLElement, items: Node[]) {
   list.replaceChildren(...items);
   if (key) list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
+
+// Like refill, but only when what it shows has changed. Leaving a text box
+// redraws the sheet, and a button that is replaced while you press it would
+// miss your click.
+export function refillWhenNew(list: HTMLElement, shows: unknown, build: () => Node[]) {
+  const now = JSON.stringify(shows);
+  if (list.dataset.shows === now) return;
+  list.dataset.shows = now;
+  refill(list, build());
+}

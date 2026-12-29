@@ -4,7 +4,7 @@
 //   on('tokens', fn)   run fn when tokens change ('characters', 'map', ...)
 //   change({...})      ask the server to change something
 
-import type { Character, ClientMessage, Combat, GameMap, Monster, Person, ServerMessage, Token } from './types';
+import type { Character, ClientMessage, Combat, GameMap, LogEntry, Monster, Person, ServerMessage, Token } from './types';
 
 export const game = {
   you: '',        // this browser tab
@@ -15,6 +15,7 @@ export const game = {
   characters: {} as Record<string, Character>,
   monsters: {} as Record<string, Monster>, // always empty for players
   combat: null as Combat | null,
+  log: [] as LogEntry[],
   online: [] as string[],
   people: [] as Person[],
 };
@@ -27,7 +28,7 @@ export function canEditToken(token: Token) {
   return game.dm || (!!character && canEditCharacter(character));
 }
 
-type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters' | 'monsters'
+type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters' | 'monsters' | 'log'
   | 'selection'; // from map.ts, when other tokens are selected
 type Listener = (message?: ServerMessage) => void;
 
@@ -95,12 +96,12 @@ function receive(message: ServerMessage) {
       tell('whoAreYou', message);
       break;
     case 'welcome': {
-      const { you, personId, dm, map, tokens, characters, monsters, combat } = message;
-      Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat });
+      const { you, personId, dm, map, tokens, characters, monsters, combat, log } = message;
+      Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log });
       login = { ...login, personId, name: '' }; // so reconnecting is automatic
       waiting.clear();
       tell('online');
-      for (const topic of ['map', 'characters', 'monsters', 'tokens', 'combat'] as const) tell(topic, message);
+      for (const topic of ['map', 'characters', 'monsters', 'tokens', 'combat', 'log'] as const) tell(topic, message);
       break;
     }
     case 'players':
@@ -111,6 +112,11 @@ function receive(message: ServerMessage) {
     case 'map':
       game.map = message.map;
       tell('map', message);
+      break;
+    case 'log':
+      game.log.push(message.entry);
+      if (game.log.length > 200) game.log.shift();
+      tell('log', message);
       break;
     case 'combat':
       game.combat = message.combat;

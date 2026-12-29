@@ -91,6 +91,24 @@ export interface TurnEntry {
   canEdit: boolean;
 }
 
+// One line in the log.
+export interface LogEntry {
+  id: string;
+  time: number; // milliseconds since 1970
+  kind: 'roll' | 'health';
+  who: string;
+  text: string;
+  dice?: string;
+  faces?: number[];
+  bonus?: number;
+  mode?: 'advantage' | 'disadvantage';
+  natural?: number; // 20 or 1, when a d20 shows that
+  real?: boolean;   // typed in from real dice
+  total: number;
+  byDm?: boolean;
+  secret?: boolean; // only the DM can see it
+}
+
 export interface Combat {
   round: number;
   turnOf: string; // token id, or empty when you can't see whose turn it is
@@ -127,13 +145,17 @@ export type ClientMessage =
   | { type: 'hurt'; collection: 'characters' | 'monsters'; ids: string[]; value: number }
   | { type: 'deploy'; fields: Partial<Monster>; x: number; y: number; count: number; on: boolean }
   | { type: 'duplicate'; ids: string[] }
+  // id is the token that rolls, on is for a secret roll, and value is what real
+  // dice show.
+  | { type: 'roll'; dice: string; name: string; id: string; mode: string; on: boolean; real: boolean; value: number }
   | { type: 'setInitiative'; id: string; value: number };
 
 export type ServerMessage =
   | { type: 'whoAreYou'; people: Person[] }
   | { type: 'welcome'; you: string; personId: string; dm: boolean; map: GameMap;
       tokens: Record<string, Token>; characters: Record<string, Character>;
-      monsters: Record<string, Monster>; combat: Combat | null }
+      monsters: Record<string, Monster>; combat: Combat | null; log: LogEntry[] }
+  | { type: 'log'; entry: LogEntry }
   | { type: 'combat'; combat: Combat | null }
   | { type: 'players'; online: string[]; people: Person[] }
   | { type: 'map'; map: GameMap }

@@ -94,6 +94,7 @@ type Room struct {
 	Characters map[string]*Character `json:"characters"`
 	Monsters   map[string]*Monster   `json:"monsters"`
 	Combat     *Combat               `json:"combat"` // nil when nobody is fighting
+	Log        []Entry               `json:"log"`
 }
 
 func newToken() Token {

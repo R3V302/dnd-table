@@ -4,6 +4,7 @@
 import { $, make, refill } from './dom';
 import { game, on, change } from './net';
 import { amountIn, healthBar, hurtTokens } from './health';
+import { drawAttacks } from './attacks';
 import { isSelected, showToken, viewCentre } from './map';
 import type { Ability, LibraryMonster, Monster, Token } from './types';
 
@@ -106,9 +107,10 @@ sheet.innerHTML = `
   </div>
   <label>Status, such as poisoned<input data-field="status" maxlength="100"></label>
   <div class="abilities small">
-    ${ABILITIES.map((key) => `<div><b>${key.toUpperCase()}</b><output data-mod="${key}"></output>
+    ${ABILITIES.map((key) => `<div><b>${key.toUpperCase()}</b><button type="button" class="ability-roll" data-check="${key}"><output data-mod="${key}"></output></button>
       <input type="number" inputmode="numeric" data-field="${key}" min="1" max="30" aria-label="${key} score"></div>`).join('')}
   </div>
+  <div id="mob-attacks" class="attacks"></div>
   ${lines('actions', 'Actions')}
   ${lines('traits', 'Traits')}
   ${lines('notes', 'Your notes')}
@@ -128,10 +130,17 @@ function drawSheet() {
     if (input !== document.activeElement) input.value = String(monster[input.dataset.field as keyof Monster]);
   }
   for (const key of ABILITIES) {
-    sheet.querySelector(`[data-mod="${key}"]`)!.textContent = signed(modifier(monster[key]));
+    const bonus = modifier(monster[key]);
+    sheet.querySelector(`[data-mod="${key}"]`)!.textContent = signed(bonus);
+    const check = sheet.querySelector<HTMLElement>(`[data-check="${key}"]`)!;
+    check.dataset.roll = bonus ? `1d20${bonus < 0 ? '-' : '+'}${Math.abs(bonus)}` : '1d20';
+    check.dataset.label = `${token?.name ?? monster.name}: ${key.toUpperCase()} check`;
+    check.dataset.token = token?.id ?? '';
+    check.setAttribute('aria-label', `Roll a ${key.toUpperCase()} check`);
   }
   sheet.querySelector<HTMLElement>('.hp-change')!.hidden = !token;
   $('mob-save').hidden = !token;
+  drawAttacks($('mob-attacks'), monster.actions, token?.name ?? monster.name, token?.id);
 }
 
 sheet.addEventListener('submit', (event) => event.preventDefault());
