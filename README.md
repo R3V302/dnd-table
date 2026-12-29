@@ -72,6 +72,8 @@ npm run build
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o dnd-table .
 ```
 
+To put it on your own server, follow [deploy/README.md](deploy/README.md).
+
 `dnd-table` is then one file with the whole page inside it. The server it runs on needs neither Go nor Node.
 
 ## How it works
