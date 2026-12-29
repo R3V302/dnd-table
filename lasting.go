@@ -11,14 +11,25 @@ import (
 	"strings"
 )
 
+// sideOf is "party", "neutral" or "monsters".
 func (t *Table) sideOf(token *Token) string {
 	if token == nil {
 		return ""
 	}
-	if token.CharacterID != "" {
+	if token.CharacterID != "" || token.Side == "friendly" {
 		return "party"
 	}
+	if token.Side == "neutral" {
+		return "neutral"
+	}
 	return "monsters"
+}
+
+// spares: a spell that leaves friends alone also leaves villagers alone when the
+// party casts it.
+func (t *Table) spares(side string, token *Token) bool {
+	other := t.sideOf(token)
+	return side == other || side == "party" && other == "neutral"
 }
 
 func cellKeys(cells []step) []string {
@@ -81,7 +92,7 @@ func (t *Table) touch(area Thing, token *Token, steps int) {
 		}
 		thing.Hit = append(slices.Clone(thing.Hit), token.ID)
 	}
-	if c.Spare && area.Side == t.sideOf(token) || c.Shape == "around" && token.ID == area.Caster {
+	if c.Spare && t.spares(area.Side, token) || c.Shape == "around" && token.ID == area.Caster {
 		return
 	}
 	if monster := t.room.Monsters[token.MonsterID]; monster != nil && monster.HP == 0 {

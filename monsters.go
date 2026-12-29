@@ -23,6 +23,7 @@ type Monster struct {
 	CR    string `json:"cr"`   // challenge rating
 	Color string `json:"color"`
 	Size  int    `json:"size"` // for its token
+	Side  string `json:"side"` // for its token
 
 	AC     int `json:"ac"`
 	HP     int `json:"hp"`
@@ -64,6 +65,7 @@ func (m *Monster) tidy() {
 		m.Color = "#b3362b"
 	}
 	m.Size = clamp(m.Size, 1, 4)
+	m.Side = tidySide(m.Side)
 	m.AC = clamp(m.AC, 0, 40)
 	m.MaxHP = clamp(m.MaxHP, 1, 9999)
 	m.HP = clamp(m.HP, 0, 9999)
@@ -100,7 +102,7 @@ func (t *Table) place(monster Monster, token Token) string {
 
 	t.room.Monsters[monster.ID] = &monster
 	t.scene.Tokens[token.ID] = &token
-	if t.scene.Combat != nil {
+	if t.scene.Combat != nil && token.Side != "neutral" {
 		t.joinCombat(token.ID)
 	}
 	return token.ID
@@ -121,7 +123,7 @@ func (t *Table) deploy(m Message, from *Player) {
 	var ids []string
 	for range count {
 		ids = append(ids, t.place(monster, Token{
-			Name: t.nextName(monster.Name, count > 1), Color: monster.Color, Size: monster.Size,
+			Name: t.nextName(monster.Name, count > 1), Color: monster.Color, Size: monster.Size, Side: monster.Side,
 			X: m.X, Y: m.Y, Hidden: m.On,
 		}))
 	}

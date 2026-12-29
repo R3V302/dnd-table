@@ -197,7 +197,9 @@ function drawTokens() {
     el.setAttribute('aria-label', name
       + (describe(token) ? `, ${describe(token)}` : '')
       + token.conditions.map((condition) => `, ${condition}`).join('')
+      + (token.side && !token.characterId ? `, ${token.side}` : '')
       + (token.hidden ? ', hidden from players' : ''));
+    el.dataset.side = token.characterId ? '' : token.side;
     el.classList.toggle('ghost', token.hidden);
     el.classList.toggle('mine', !game.dm && canEditToken(token));
     el.classList.toggle('selected', selection.has(token.id));

@@ -263,7 +263,7 @@ func (t *Table) takeStairs(token *Token, stairs Thing, from *Player) {
 			if entry != nil {
 				combat.Order = append(combat.Order, &kept)
 				combat.sort()
-			} else {
+			} else if token.Side != "neutral" {
 				t.joinCombat(token.ID)
 			}
 		}

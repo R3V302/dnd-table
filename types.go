@@ -21,6 +21,10 @@ type Token struct {
 	Hidden      bool     `json:"hidden"`     // only the DM can see it
 	Health      string   `json:"health"`     // "bloodied" and so on, for monsters
 	Conditions  []string `json:"conditions"` // see conditions in spells.go
+
+	// How it feels about the party: "neutral", "friendly", or empty for hostile.
+	// Everybody sees this. It means nothing for characters.
+	Side string `json:"side"`
 }
 
 type Character struct {
@@ -157,6 +161,7 @@ func (t *Token) tidy(m Map) {
 	t.Name = shorten(t.Name, 40)
 	t.CharacterID = shorten(t.CharacterID, 40)
 	t.Conditions = onlyFrom(conditions, t.Conditions)
+	t.Side = tidySide(t.Side)
 	if !hexColor.MatchString(t.Color) {
 		t.Color = "#b3362b"
 	}
@@ -207,6 +212,13 @@ func (c *Character) tidy() {
 		used[i] = clamp(used[i], 0, slots[i])
 	}
 	c.Slots, c.SlotsUsed = slots, used
+}
+
+func tidySide(side string) string {
+	if side == "neutral" || side == "friendly" {
+		return side
+	}
+	return ""
 }
 
 func clamp(n, low, high int) int {
