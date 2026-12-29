@@ -1192,9 +1192,11 @@
     pen.stroke();
   }
   function initials(name) {
-    const words2 = name.trim().split(/\s+/);
+    const words2 = name.match(/[\p{L}\p{N}]+/gu);
+    if (!words2) return [...name.trim()][0] ?? "?";
     const last = words2[words2.length - 1];
-    return ((words2[0]?.[0] ?? "?") + (words2.length > 1 ? last.slice(0, 2).replace(/\D.*/, last[0]) : "")).toUpperCase();
+    const second = words2.length === 1 ? "" : /^\d/.test(last) ? last.slice(0, 2) : [...last][0];
+    return ([...words2[0]][0] + second).toUpperCase();
   }
   function drawTokens() {
     for (const id of selection) if (!game.tokens[id]) selection.delete(id);
