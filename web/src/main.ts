@@ -8,6 +8,7 @@ import './turns';
 import './monsters';
 import './party';
 import './dice';
+import './maps';
 
 const codeForm = $<HTMLFormElement>('join-form');
 const codeInput = $<HTMLInputElement>('code');

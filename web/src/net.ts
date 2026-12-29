@@ -4,18 +4,20 @@
 //   on('tokens', fn)   run fn when tokens change ('characters', 'map', ...)
 //   change({...})      ask the server to change something
 
-import type { Character, ClientMessage, Combat, GameMap, LogEntry, Monster, Person, ServerMessage, Token } from './types';
+import type { Character, ClientMessage, Combat, GameMap, LogEntry, MapName, Monster, Person, ServerMessage, Token } from './types';
 
 export const game = {
   you: '',        // this browser tab
   personId: '',   // which person you are, or empty for the DM
   dm: false,
-  map: { cols: 30, rows: 19, floor: [], image: null, vision: false, sight: null } as GameMap,
+  map: { id: '', cols: 30, rows: 19, floor: [], image: null, vision: false, sight: null, start: null } as GameMap,
   tokens: {} as Record<string, Token>,
   characters: {} as Record<string, Character>,
   monsters: {} as Record<string, Monster>, // always empty for players
   combat: null as Combat | null,
   log: [] as LogEntry[],
+  maps: [] as MapName[], // always empty for players
+  live: '',              // id of the map where the players are
   online: [] as string[],
   people: [] as Person[],
 };
@@ -28,7 +30,7 @@ export function canEditToken(token: Token) {
   return game.dm || (!!character && canEditCharacter(character));
 }
 
-type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters' | 'monsters' | 'log'
+type Topic = 'online' | 'offline' | 'refused' | 'whoAreYou' | 'players' | 'map' | 'combat' | 'tokens' | 'characters' | 'monsters' | 'log' | 'maps'
   | 'selection'; // from map.ts, when other tokens are selected
 type Listener = (message?: ServerMessage) => void;
 
@@ -100,12 +102,12 @@ function receive(message: ServerMessage) {
       // The server was updated while this page was open, so get the new page.
       if (version && version !== message.version) return location.reload();
       version = message.version;
-      const { you, personId, dm, map, tokens, characters, monsters, combat, log } = message;
-      Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log });
+      const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live } = message;
+      Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live });
       login = { ...login, personId, name: '' }; // so reconnecting is automatic
       waiting.clear();
       tell('online');
-      for (const topic of ['map', 'characters', 'monsters', 'tokens', 'combat', 'log'] as const) tell(topic, message);
+      for (const topic of ['map', 'characters', 'monsters', 'tokens', 'combat', 'log', 'maps'] as const) tell(topic, message);
       break;
     }
     case 'players':
@@ -116,6 +118,11 @@ function receive(message: ServerMessage) {
     case 'map':
       game.map = message.map;
       tell('map', message);
+      break;
+    case 'maps':
+      game.maps = message.maps;
+      game.live = message.live;
+      tell('maps', message);
       break;
     case 'log':
       game.log.push(message.entry);

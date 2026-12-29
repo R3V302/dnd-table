@@ -170,12 +170,12 @@ export function startCamera(rules: Rules) {
 
   // ---------- The first look ----------
 
-  let shown = false;
+  let shown = ''; // id of the map we looked at last
 
   // Start with the map in the middle, and as much of it in view as is readable.
-  function showWholeMap(cols: number, rows: number) {
-    if (shown || !scroller.clientWidth) return;
-    shown = true;
+  function showWholeMap(id: string, cols: number, rows: number) {
+    if (shown === id || !scroller.clientWidth) return;
+    shown = id;
     const fits = Math.min((scroller.clientWidth - 40) / cols, (scroller.clientHeight - 40) / rows);
     exact = Math.floor(Math.max(26, Math.min(48, fits)));
     rules.setCell(exact);

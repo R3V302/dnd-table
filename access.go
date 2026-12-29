@@ -6,10 +6,16 @@ package main
 // canSeeToken: players never hear about hidden tokens, or about tokens in the
 // dark when vision is limited. They always see their own.
 func (t *Table) canSeeToken(p *Player, token *Token) bool {
-	if p.dm || t.ownsToken(p, token) {
+	if p.dm {
 		return true
 	}
-	return !token.Hidden && (!t.room.Map.Vision || t.inSight(p, token))
+	if !t.isLive() {
+		return false // the DM is still preparing this map
+	}
+	if t.ownsToken(p, token) {
+		return true
+	}
+	return !token.Hidden && (!t.scene.Map.Vision || t.inSight(p, token))
 }
 
 // canSeeCharacter: sheets that belong to nobody are the DM's secret.
@@ -50,9 +56,9 @@ func (t *Table) tell(collection, id string, fields any, by string) {
 
 	switch collection {
 	case "tokens":
-		if token, found := t.room.Tokens[id]; found {
+		if token, found := t.scene.Tokens[id]; found {
 			item = token
-			canSee = func(p *Player) bool { return t.canSeeToken(p, token) }
+			canSee = func(p *Player) bool { return t.sceneOf(p) == t.scene && t.canSeeToken(p, token) }
 		}
 	case "characters":
 		if character, found := t.room.Characters[id]; found {
@@ -62,7 +68,8 @@ func (t *Table) tell(collection, id string, fields any, by string) {
 	case "monsters":
 		if monster, found := t.room.Monsters[id]; found {
 			item = monster
-			canSee = func(p *Player) bool { return p.dm } // these are the real numbers
+			// These are the real numbers. The DM's own list is the same everywhere.
+			canSee = func(p *Player) bool { return p.dm && (monster.Saved || t.sceneOf(p) == t.scene) }
 		}
 	}
 

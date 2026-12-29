@@ -9,14 +9,16 @@ import (
 
 func testTable() (*Table, *Player) {
 	room := newRoom()
-	room.Tokens = map[string]*Token{"goblin": {ID: "goblin", Name: "Goblin", Color: "#b3362b", Size: 1}}
+	table := &Table{room: room}
+	table.openScenes()
+	table.scene.Tokens = map[string]*Token{"goblin": {ID: "goblin", Name: "Goblin", Color: "#b3362b", Size: 1}}
 	hero := newCharacter()
 	hero.ID = "hero"
 	hero.tidy()
 	room.Characters = map[string]*Character{"hero": &hero}
 	room.Monsters = map[string]*Monster{}
 	room.People = map[string]*Person{"sam": {ID: "sam", Name: "Sam"}, "alex": {ID: "alex", Name: "Alex"}}
-	return &Table{room: room}, &Player{id: "me", dm: true}
+	return table, &Player{id: "me", dm: true}
 }
 
 func TestUpdateChangesOnlyWhatWasSent(t *testing.T) {
@@ -30,7 +32,7 @@ func TestUpdateChangesOnlyWhatWasSent(t *testing.T) {
 func TestTokensStayOnTheMap(t *testing.T) {
 	table, me := testTable()
 	table.handle(Message{Type: "update", Collection: "tokens", ID: "goblin", Fields: json.RawMessage(`{"x":500,"y":-3,"size":2}`)}, me)
-	if goblin := table.room.Tokens["goblin"]; goblin.X != 28 || goblin.Y != 0 {
+	if goblin := table.scene.Tokens["goblin"]; goblin.X != 28 || goblin.Y != 0 {
 		t.Errorf("goblin is at %d,%d, want 28,0", goblin.X, goblin.Y)
 	}
 }
@@ -45,9 +47,9 @@ func TestNonsenseIsIgnored(t *testing.T) {
 
 func TestDeletingACharacterRemovesItsToken(t *testing.T) {
 	table, me := testTable()
-	table.room.Tokens["goblin"].CharacterID = "hero"
+	table.scene.Tokens["goblin"].CharacterID = "hero"
 	table.handle(Message{Type: "remove", Collection: "characters", ID: "hero"}, me)
-	if len(table.room.Tokens) != 0 {
+	if len(table.scene.Tokens) != 0 {
 		t.Error("the token is still on the map")
 	}
 }

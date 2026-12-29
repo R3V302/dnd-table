@@ -36,7 +36,7 @@ func update(collection, id, fields string) Message {
 
 func TestPlayersNeverHearAboutHiddenTokens(t *testing.T) {
 	table, _ := testTable()
-	table.room.Tokens["goblin"].Hidden = true
+	table.scene.Tokens["goblin"].Hidden = true
 	dm, sam := sit(table, ""), sit(table, "sam")
 
 	table.handle(update("tokens", "goblin", `{"x":5}`), dm)
@@ -47,7 +47,7 @@ func TestPlayersNeverHearAboutHiddenTokens(t *testing.T) {
 	if got := heard(sam); strings.Contains(strings.ToLower(got), "goblin") {
 		t.Errorf("sam heard about the goblin:\n%s", got)
 	}
-	if table.room.Tokens["goblin"] == nil {
+	if table.scene.Tokens["goblin"] == nil {
 		t.Error("sam removed a token he can't see")
 	}
 
@@ -59,7 +59,7 @@ func TestPlayersNeverHearAboutHiddenTokens(t *testing.T) {
 
 func TestRevealAndHide(t *testing.T) {
 	table, _ := testTable()
-	table.room.Tokens["goblin"].Hidden = true
+	table.scene.Tokens["goblin"].Hidden = true
 	dm, sam := sit(table, ""), sit(table, "sam")
 	heard(sam)
 
@@ -76,9 +76,9 @@ func TestRevealAndHide(t *testing.T) {
 func TestPlayersOnlyChangeTheirOwnThings(t *testing.T) {
 	table, _ := testTable()
 	table.room.Characters["hero"].OwnerID = "sam"
-	table.room.Tokens["hero-token"] = &Token{ID: "hero-token", CharacterID: "hero", Name: "Hero", Size: 1, X: 3, Y: 3}
+	table.scene.Tokens["hero-token"] = &Token{ID: "hero-token", CharacterID: "hero", Name: "Hero", Size: 1, X: 3, Y: 3}
 	sam, alex := sit(table, "sam"), sit(table, "alex")
-	hero, token := table.room.Characters["hero"], table.room.Tokens["hero-token"]
+	hero, token := table.room.Characters["hero"], table.scene.Tokens["hero-token"]
 
 	table.handle(update("characters", "hero", `{"hp":1}`), alex)
 	table.handle(update("tokens", "hero-token", `{"x":9}`), alex)
@@ -86,11 +86,11 @@ func TestPlayersOnlyChangeTheirOwnThings(t *testing.T) {
 	table.handle(Message{Type: "remove", Collection: "characters", ID: "hero"}, alex)
 	table.handle(Message{Type: "add", Collection: "tokens", Fields: json.RawMessage(`{"name":"Dragon"}`)}, sam)
 	table.handle(Message{Type: "carve", Cells: []string{"0,0"}, Open: true}, sam)
-	if hero.HP != 10 || token.X != 3 || table.room.Tokens["goblin"].X != 0 ||
-		table.room.Characters["hero"] == nil || len(table.room.Tokens) != 2 || len(table.room.Monsters) != 0 {
+	if hero.HP != 10 || token.X != 3 || table.scene.Tokens["goblin"].X != 0 ||
+		table.room.Characters["hero"] == nil || len(table.scene.Tokens) != 2 || len(table.room.Monsters) != 0 {
 		t.Error("a player changed something that isn't theirs")
 	}
-	for _, cell := range table.room.Map.Floor {
+	for _, cell := range table.scene.Map.Floor {
 		if cell == "0,0" {
 			t.Error("a player dug into the map")
 		}

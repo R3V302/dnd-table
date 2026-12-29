@@ -52,23 +52,11 @@ func openTable(dataDir string) (*Table, error) {
 	if t.room.People == nil {
 		t.room.People = map[string]*Person{}
 	}
-	if t.room.Tokens == nil {
-		t.room.Tokens = map[string]*Token{}
-	}
 	if t.room.Characters == nil {
 		t.room.Characters = map[string]*Character{}
 	}
 	if t.room.Monsters == nil {
 		t.room.Monsters = map[string]*Monster{}
-	}
-	// Older saves may lack newer fields, so bring everything within limits.
-	t.room.Map.Cols = clamp(t.room.Map.Cols, 5, 80)
-	t.room.Map.Rows = clamp(t.room.Map.Rows, 5, 80)
-	if t.room.Map.Floor == nil {
-		t.room.Map.Floor = []string{}
-	}
-	for _, token := range t.room.Tokens {
-		token.tidy(t.room.Map)
 	}
 	for _, character := range t.room.Characters {
 		character.tidy()
@@ -76,16 +64,15 @@ func openTable(dataDir string) (*Table, error) {
 	for _, monster := range t.room.Monsters {
 		monster.tidy()
 	}
-	t.giveStats()
-	if c := t.room.Combat; c != nil && len(c.Order) == 0 {
-		t.room.Combat = nil
-	}
+	t.openScenes()
 	t.changed = true
 	return t, t.save()
 }
 
-func (t *Table) roomFile() string  { return filepath.Join(t.dataDir, "room.json") }
-func (t *Table) imageFile() string { return filepath.Join(t.dataDir, "map-image") }
+func (t *Table) roomFile() string { return filepath.Join(t.dataDir, "room.json") }
+func (t *Table) imageFile(id string) string {
+	return filepath.Join(t.dataDir, "map-image-"+id)
+}
 
 // save writes the game to disk if anything changed since last time.
 func (t *Table) save() error {
@@ -119,6 +106,10 @@ func (t *Table) saveEverySecond() {
 }
 
 func newRoom() *Room {
+	return &Room{Code: newCode()}
+}
+
+func starterFloor() []string {
 	// A little dungeon to start in: x, y, width and height of each open area.
 	areas := [][4]int{
 		{2, 2, 7, 5}, {9, 4, 4, 1}, {13, 2, 6, 6}, {15, 8, 1, 4},
@@ -127,13 +118,9 @@ func newRoom() *Room {
 	}
 	floor := []string{}
 	for _, a := range areas {
-		for x := a[0]; x < a[0]+a[2]; x++ {
-			for y := a[1]; y < a[1]+a[3]; y++ {
-				floor = append(floor, fmt.Sprintf("%d,%d", x, y))
-			}
-		}
+		floor = append(floor, room(a[0], a[1], a[2], a[3])...)
 	}
-	return &Room{Code: newCode(), Map: Map{Cols: 30, Rows: 19, Floor: floor}}
+	return floor
 }
 
 func newID() string {

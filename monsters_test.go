@@ -59,25 +59,25 @@ func TestTemporaryHitPointsGoFirst(t *testing.T) {
 
 func TestDuplicateAndRemove(t *testing.T) {
 	table, me := testTable()
-	table.room.Tokens = map[string]*Token{}
+	table.scene.Tokens = map[string]*Token{}
 	table.handle(Message{Type: "deploy", Fields: json.RawMessage(`{"name":"Ogre","size":2,"maxHp":68}`), X: 3, Y: 3, Count: 1}, me)
 	var first string
-	for first = range table.room.Tokens {
+	for first = range table.scene.Tokens {
 	}
-	table.room.Monsters[table.room.Tokens[first].MonsterID].HP = 1
+	table.room.Monsters[table.scene.Tokens[first].MonsterID].HP = 1
 	table.handle(Message{Type: "duplicate", IDs: []string{first}}, me)
 
-	if len(table.room.Tokens) != 2 || len(table.room.Monsters) != 2 {
-		t.Fatalf("%d tokens and %d monsters, want 2 of each", len(table.room.Tokens), len(table.room.Monsters))
+	if len(table.scene.Tokens) != 2 || len(table.room.Monsters) != 2 {
+		t.Fatalf("%d tokens and %d monsters, want 2 of each", len(table.scene.Tokens), len(table.room.Monsters))
 	}
-	for id, token := range table.room.Tokens {
+	for id, token := range table.scene.Tokens {
 		if id == first {
 			continue
 		}
 		if token.Name != "Ogre 2" || table.room.Monsters[token.MonsterID].HP != 68 {
 			t.Errorf("the copy is %s with %d hit points", token.Name, table.room.Monsters[token.MonsterID].HP)
 		}
-		other := table.room.Tokens[first]
+		other := table.scene.Tokens[first]
 		if token.X < other.X+2 && other.X < token.X+2 && token.Y < other.Y+2 && other.Y < token.Y+2 {
 			t.Error("the ogres are standing in each other")
 		}

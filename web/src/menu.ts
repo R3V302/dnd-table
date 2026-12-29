@@ -83,7 +83,10 @@ export function openTokenMenu(event: MouseEvent, ids: string[]) {
 }
 
 export function openMapMenu(event: MouseEvent, square: { x: number; y: number }) {
-  open(event, 'This spot', [item('Add monsters here', () => openLibrary(square))]);
+  open(event, 'This spot', [
+    item('Add monsters here', () => openLibrary(square)),
+    item('The party starts here', () => change({ type: 'setStart', ...square })),
+  ]);
 }
 
 menu.addEventListener('keydown', (event) => {

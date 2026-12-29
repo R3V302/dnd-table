@@ -92,12 +92,12 @@ func (t *Table) place(monster Monster, token Token) string {
 	monster.tidy()
 	token.ID, token.CharacterID, token.MonsterID = newID(), "", monster.ID
 	token.Health = monster.health()
-	token.tidy(t.room.Map)
+	token.tidy(t.scene.Map)
 	t.moveToFreeSpot(&token)
 
 	t.room.Monsters[monster.ID] = &monster
-	t.room.Tokens[token.ID] = &token
-	if t.room.Combat != nil {
+	t.scene.Tokens[token.ID] = &token
+	if t.scene.Combat != nil {
 		t.joinCombat(token.ID)
 	}
 	return token.ID
@@ -112,7 +112,7 @@ func (t *Table) deploy(m Message, from *Player) {
 	monster.HP, monster.TempHP = monster.MaxHP, 0
 	monster.tidy()
 	count := clamp(m.Count, 1, 20)
-	if len(t.room.Tokens)+count > maxItems {
+	if len(t.scene.Tokens)+count > maxItems {
 		return
 	}
 	var ids []string
@@ -129,8 +129,8 @@ func (t *Table) deploy(m Message, from *Player) {
 func (t *Table) duplicate(tokenIDs []string, from *Player) {
 	var ids []string
 	for _, id := range tokenIDs {
-		token := t.room.Tokens[id]
-		if token == nil || t.room.Monsters[token.MonsterID] == nil || len(t.room.Tokens) >= maxItems {
+		token := t.scene.Tokens[id]
+		if token == nil || t.room.Monsters[token.MonsterID] == nil || len(t.scene.Tokens) >= maxItems {
 			continue
 		}
 		copied, copiedToken := *t.room.Monsters[token.MonsterID], *token
@@ -147,7 +147,7 @@ func (t *Table) showNew(tokenIDs []string, from *Player) {
 	}
 	t.changed = true
 	for _, id := range tokenIDs {
-		t.tell("monsters", t.room.Tokens[id].MonsterID, nil, from.id)
+		t.tell("monsters", t.scene.Tokens[id].MonsterID, nil, from.id)
 		t.tell("tokens", id, nil, from.id)
 	}
 	t.look()
@@ -161,7 +161,7 @@ func (t *Table) nextName(name string, alwaysNumber bool) string {
 		name = parts[1]
 	}
 	highest := 0
-	for _, token := range t.room.Tokens {
+	for _, token := range t.scene.Tokens {
 		if token.Name == name {
 			highest = max(highest, 1)
 		}
@@ -222,7 +222,7 @@ func (t *Table) updateHealth(monsterID string) {
 	if monster == nil {
 		return
 	}
-	for id, token := range t.room.Tokens {
+	for id, token := range t.scene.Tokens {
 		if token.MonsterID == monsterID && token.Health != monster.health() {
 			token.Health = monster.health()
 			t.tell("tokens", id, object{"health": token.Health}, "")
@@ -244,7 +244,7 @@ func (t *Table) speedOf(token *Token) int {
 // giveStats makes sure every token without a character is a real monster.
 // Games saved by older versions need this.
 func (t *Table) giveStats() {
-	for _, token := range t.room.Tokens {
+	for _, token := range t.scene.Tokens {
 		if token.CharacterID == "" && t.room.Monsters[token.MonsterID] == nil {
 			monster := newMonster()
 			monster.ID, monster.Color, monster.Size = newID(), token.Color, token.Size

@@ -213,7 +213,15 @@ function drawTokens() {
   drawPlan();
   drawReach();
   drawDarkHint();
+  drawStart();
   tell('selection');
+}
+
+// Where the party arrives on this map. Only the DM sees it.
+function drawStart() {
+  const { start } = game.map;
+  $('start').hidden = !start;
+  if (start) place($('start'), start.x * cell, start.y * cell);
 }
 
 // With limited vision, you need a character on the map to see anything.
@@ -623,7 +631,7 @@ imageInput.onchange = async () => {
     if (file.size > 15 * 1024 * 1024) throw new Error('That picture is over 15 MB. Try a smaller one.');
     const { width, height } = await createImageBitmap(file);
     const answer = await fetch('/map-image', {
-      method: 'POST', headers: { 'X-Room-Code': roomCode() }, body: file,
+      method: 'POST', headers: { 'X-Room-Code': roomCode(), 'X-Map-ID': game.map.id }, body: file,
     });
     if (!answer.ok) throw new Error(await answer.text());
     // Keep the number of columns, and match the rows to the picture's shape.
@@ -648,7 +656,7 @@ on('map', () => {
   $('forget').hidden = !game.map.vision;
   drawMap();
   drawTokens();
-  camera.showWholeMap(game.map.cols, game.map.rows);
+  camera.showWholeMap(game.map.id, game.map.cols, game.map.rows);
 });
 on('tokens', (message) => {
   if (message?.type === 'added' && message.collection === 'tokens' && message.by === game.you) {

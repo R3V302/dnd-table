@@ -148,7 +148,7 @@ func (t *Table) roll(m Message, from *Player) {
 	// Who hears it? A secret roll stays with the DM. A roll for a monster goes
 	// to those who can see the monster, because the text has its name.
 	entry.Secret = from.dm && m.On
-	if token := t.room.Tokens[m.ID]; token != nil && !entry.Secret {
+	if token := t.scene.Tokens[m.ID]; token != nil && !entry.Secret {
 		entry.For = t.audience(token)
 	}
 	entry.ByDM = from.dm
