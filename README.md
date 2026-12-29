@@ -28,6 +28,16 @@ To try both at once, open the second one in a private window. Your game is saved
 | Move them together (DM) | Drag any of the selected tokens |
 | Clear the selection | Click an empty part of the map |
 
+## Several maps (DM)
+
+Open "Map settings" to make more maps and switch between them. Each map keeps its own monsters, fight, picture and explored rooms.
+
+- **Click a map** to look at it yourself. The players stay where they are and don't notice, so you can prepare the next room during the game. A yellow bar reminds you that you're somewhere else.
+- **Take players** moves everybody to that map. With "Bring the party along" their characters come too. Without it, they stay behind, and players can put themselves on the new map.
+- **Right-click a square** and choose "The party starts here" to say where they arrive. Otherwise it's the first room.
+
+A character is only on one map at a time. Players never get the names of your maps.
+
 ## Dice
 
 Everybody rolls from the Dice tab, or by clicking a skill, a save, an ability or an attack on their sheet. Write attacks like `Shortsword +7, 1d6+4 piercing`, one per line, and they get buttons. Monster sheets have them already.
@@ -109,6 +119,7 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | --- | --- |
 | `table.go` | Every change to the game. Start reading here, at `handle()`. |
 | `access.go` | Who may see and change what |
+| `scenes.go` | Several maps, and which one everybody sees |
 | `vision.go` | What each player can see |
 | `combat.go` | Turns, and how far a character can walk |
 | `monsters.go` | Monsters, damage and healing |
@@ -121,6 +132,7 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | `web/src/types.ts` | The TypeScript twin of `types.go` |
 | `web/src/net.ts` | The browser's side of the connection |
 | `web/src/map.ts` | The map and tokens |
+| `web/src/maps.ts` | The DM's list of maps |
 | `web/src/camera.ts` | Moving the view, zooming and the selection box |
 | `web/src/movement.ts` | How far a token can walk, for showing it on the map |
 | `web/src/turns.ts` | The bar with everybody's turns |

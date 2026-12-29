@@ -6,22 +6,22 @@
     if (!element) throw new Error(`There is no element with id "${id}"`);
     return element;
   }
-  function make(tag, settings = {}, ...children) {
-    const element = Object.assign(document.createElement(tag), settings);
+  function make(tag, settings2 = {}, ...children) {
+    const element = Object.assign(document.createElement(tag), settings2);
     element.append(...children);
     return element;
   }
-  function refill(list2, items) {
+  function refill(list3, items) {
     const active = document.activeElement;
-    const key = active && list2.contains(active) ? active.dataset.key : void 0;
-    list2.replaceChildren(...items);
-    if (key) list2.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+    const key = active && list3.contains(active) ? active.dataset.key : void 0;
+    list3.replaceChildren(...items);
+    if (key) list3.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
-  function refillWhenNew(list2, shows, build) {
+  function refillWhenNew(list3, shows, build) {
     const now = JSON.stringify(shows);
-    if (list2.dataset.shows === now) return;
-    list2.dataset.shows = now;
-    refill(list2, build());
+    if (list3.dataset.shows === now) return;
+    list3.dataset.shows = now;
+    refill(list3, build());
   }
 
   // web/src/net.ts
@@ -31,13 +31,17 @@
     personId: "",
     // which person you are, or empty for the DM
     dm: false,
-    map: { cols: 30, rows: 19, floor: [], image: null, vision: false, sight: null },
+    map: { id: "", cols: 30, rows: 19, floor: [], image: null, vision: false, sight: null, start: null },
     tokens: {},
     characters: {},
     monsters: {},
     // always empty for players
     combat: null,
     log: [],
+    maps: [],
+    // always empty for players
+    live: "",
+    // id of the map where the players are
     online: [],
     people: []
   };
@@ -101,12 +105,12 @@
       case "welcome": {
         if (version && version !== message.version) return location.reload();
         version = message.version;
-        const { you, personId, dm, map, tokens, characters, monsters, combat, log } = message;
-        Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log });
+        const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live } = message;
+        Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live });
         login = { ...login, personId, name: "" };
         waiting.clear();
         tell("online");
-        for (const topic of ["map", "characters", "monsters", "tokens", "combat", "log"]) tell(topic, message);
+        for (const topic of ["map", "characters", "monsters", "tokens", "combat", "log", "maps"]) tell(topic, message);
         break;
       }
       case "players":
@@ -117,6 +121,11 @@
       case "map":
         game.map = message.map;
         tell("map", message);
+        break;
+      case "maps":
+        game.maps = message.maps;
+        game.live = message.live;
+        tell("maps", message);
         break;
       case "log":
         game.log.push(message.entry);
@@ -417,13 +426,13 @@
     return `${name} (${game.people.find((person) => person.id === c.ownerId)?.name ?? "\u2026"})`;
   }
   function draw2() {
-    const list2 = Object.values(game.characters);
+    const list3 = Object.values(game.characters);
     if (!game.characters[current]) {
-      current = (list2.find((item2) => item2.ownerId === game.personId) ?? list2[0])?.id ?? "";
+      current = (list3.find((item2) => item2.ownerId === game.personId) ?? list3[0])?.id ?? "";
     }
     const c = game.characters[current];
-    picker.replaceChildren(...list2.map((item2) => new Option(pickerLabel(item2), item2.id)));
-    picker.hidden = !list2.length;
+    picker.replaceChildren(...list3.map((item2) => new Option(pickerLabel(item2), item2.id)));
+    picker.hidden = !list3.length;
     picker.value = current;
     $("no-character").hidden = !!c;
     sheet.hidden = !c;
@@ -526,7 +535,7 @@
     const button = event.target.closest(".circle")?.closest(".mark");
     if (!button) return;
     const c = game.characters[current];
-    const without = (list2, item2) => list2.filter((other) => other !== item2);
+    const without = (list3, item2) => list3.filter((other) => other !== item2);
     const ability = button.dataset.save;
     const skill = button.dataset.skill;
     if (ability) {
@@ -919,8 +928,8 @@
       if (game.combat) {
         const fighting = tokens.filter(inFight);
         const watching = tokens.filter((token) => !inFight(token));
-        const send2 = (type, list2) => () => {
-          for (const { id } of list2) change({ type, id });
+        const send2 = (type, list3) => () => {
+          for (const { id } of list3) change({ type, id });
         };
         if (watching.length) items.push(item("Add to the fight", send2("joinCombat", watching)));
         if (fighting.length) items.push(item("Take out of the fight", send2("leaveCombat", fighting)));
@@ -936,7 +945,10 @@
     open(event, one ? `${title}: ${describe(one)}` : title, items);
   }
   function openMapMenu(event, square) {
-    open(event, "This spot", [item("Add monsters here", () => openLibrary(square))]);
+    open(event, "This spot", [
+      item("Add monsters here", () => openLibrary(square)),
+      item("The party starts here", () => change({ type: "setStart", ...square }))
+    ]);
   }
   menu.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -1072,10 +1084,10 @@
     }
     $("zoom-in").onclick = () => zoomButton(1.25);
     $("zoom-out").onclick = () => zoomButton(0.8);
-    let shown2 = false;
-    function showWholeMap(cols, rows) {
-      if (shown2 || !scroller.clientWidth) return;
-      shown2 = true;
+    let shown2 = "";
+    function showWholeMap(id, cols, rows) {
+      if (shown2 === id || !scroller.clientWidth) return;
+      shown2 = id;
       const fits = Math.min((scroller.clientWidth - 40) / cols, (scroller.clientHeight - 40) / rows);
       exact = Math.floor(Math.max(26, Math.min(48, fits)));
       rules.setCell(exact);
@@ -1245,7 +1257,13 @@
     drawPlan();
     drawReach();
     drawDarkHint();
+    drawStart();
     tell("selection");
+  }
+  function drawStart() {
+    const { start } = game.map;
+    $("start").hidden = !start;
+    if (start) place($("start"), start.x * cell, start.y * cell);
   }
   function drawDarkHint() {
     $("in-the-dark").hidden = game.dm || !game.map.vision || Object.values(game.tokens).some(canEditToken);
@@ -1601,7 +1619,7 @@
       const { width, height } = await createImageBitmap(file);
       const answer = await fetch("/map-image", {
         method: "POST",
-        headers: { "X-Room-Code": roomCode() },
+        headers: { "X-Room-Code": roomCode(), "X-Map-ID": game.map.id },
         body: file
       });
       if (!answer.ok) throw new Error(await answer.text());
@@ -1621,7 +1639,7 @@
     $("forget").hidden = !game.map.vision;
     drawMap();
     drawTokens();
-    camera.showWholeMap(game.map.cols, game.map.rows);
+    camera.showWholeMap(game.map.id, game.map.cols, game.map.rows);
   });
   on("tokens", (message) => {
     if (message?.type === "added" && message.collection === "tokens" && message.by === game.you) {
@@ -1863,11 +1881,72 @@
     setTimeout(() => toast.remove(), 7e3);
   }
 
+  // web/src/maps.ts
+  var list2 = $("map-list");
+  var bringParty = $("bring-party");
+  var nameInput2 = $("map-name");
+  var newName = $("new-map-name");
+  var settings = $("map-settings");
+  var nameOf = (id) => game.maps.find((map) => map.id === id)?.name ?? "";
+  function draw5() {
+    if (!game.dm) return;
+    const here = game.map.id;
+    refill(list2, game.maps.map(({ id, name }) => {
+      const notes = [id === game.live ? "the players are here" : "", id === here ? "you are here" : ""];
+      const open2 = make("button", {
+        className: "mob",
+        disabled: id === here,
+        onclick: () => change({ type: "viewMap", id })
+      }, make("span", { className: "mob-name" }, name, make("small", {}, notes.filter(Boolean).join(", "))));
+      open2.title = "Look at this map yourself";
+      open2.dataset.key = `open ${id}`;
+      const item2 = make("li", {}, open2);
+      item2.classList.toggle("current", id === here);
+      if (id !== game.live) {
+        const show2 = make("button", { textContent: "Take players", onclick: () => takePlayers(id) });
+        show2.dataset.key = `show ${id}`;
+        show2.setAttribute("aria-label", `Take the players to ${name}`);
+        item2.append(show2);
+      }
+      return item2;
+    }));
+    if (document.activeElement !== nameInput2) nameInput2.value = nameOf(here);
+    $("delete-map").hidden = here === game.live;
+    $("elsewhere").hidden = here === game.live;
+    $("elsewhere-text").textContent = `You\u2019re preparing \u201C${nameOf(here)}\u201D. The players are on \u201C${nameOf(game.live)}\u201D.`;
+  }
+  function takePlayers(id) {
+    settings.open = false;
+    change({ type: "showMap", id, on: bringParty.checked });
+  }
+  $("elsewhere-show").onclick = () => takePlayers(game.map.id);
+  $("elsewhere-back").onclick = () => change({ type: "viewMap", id: game.live });
+  $("new-map").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!newName.value.trim()) return;
+    change({ type: "addMap", name: newName.value });
+    newName.value = "";
+  });
+  nameInput2.onchange = () => {
+    if (nameInput2.value.trim()) change({ type: "renameMap", id: game.map.id, name: nameInput2.value });
+  };
+  nameInput2.onblur = () => setTimeout(draw5);
+  $("delete-map").onclick = () => {
+    if (confirm(`Delete \u201C${nameOf(game.map.id)}\u201D and all the monsters on it? This can't be undone.`)) {
+      change({ type: "deleteMap", id: game.map.id });
+    }
+  };
+  document.addEventListener("pointerdown", (event) => {
+    if (settings.open && !settings.contains(event.target)) settings.open = false;
+  });
+  on("maps", draw5);
+  on("map", draw5);
+
   // web/src/main.ts
   var codeForm = $("join-form");
   var codeInput = $("code");
   var whoForm = $("who-form");
-  var newName = $("new-name");
+  var newName2 = $("new-name");
   function remember(values) {
     try {
       if (values) localStorage.setItem("seat", JSON.stringify(values));
@@ -1909,7 +1988,7 @@
   });
   whoForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (newName.value.trim()) sayWho({ name: newName.value.trim() });
+    if (newName2.value.trim()) sayWho({ name: newName2.value.trim() });
   });
   function showOnly(part) {
     $("join").hidden = part !== "join";

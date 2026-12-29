@@ -53,7 +53,7 @@ func TestTheLogKeepsSecrets(t *testing.T) {
 	dm, sam := sit(table, ""), sit(table, "sam")
 	table.handle(Message{Type: "deploy", Fields: json.RawMessage(`{"name":"Assassin","maxHp":20}`), X: 3, Y: 3, Count: 1, On: true}, dm)
 	var token *Token
-	for _, other := range table.room.Tokens {
+	for _, other := range table.scene.Tokens {
 		if other.Name == "Assassin" {
 			token = other
 		}

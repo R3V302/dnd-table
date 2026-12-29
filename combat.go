@@ -26,8 +26,8 @@ type TurnEntry struct {
 
 // turnEntry is a token's place in the fight, or nil if it isn't in one.
 func (t *Table) turnEntry(tokenID string) *TurnEntry {
-	if t.room.Combat != nil {
-		for _, entry := range t.room.Combat.Order {
+	if t.scene.Combat != nil {
+		for _, entry := range t.scene.Combat.Order {
 			if entry.TokenID == tokenID {
 				return entry
 			}
@@ -42,27 +42,27 @@ func (t *Table) feetLeft(token *Token, entry *TurnEntry) int {
 }
 
 func (t *Table) startCombat() {
-	if t.room.Combat != nil || len(t.room.Tokens) == 0 {
+	if t.scene.Combat != nil || len(t.scene.Tokens) == 0 {
 		return
 	}
-	t.room.Combat = &Combat{Round: 1}
-	for id := range t.room.Tokens {
+	t.scene.Combat = &Combat{Round: 1}
+	for id := range t.scene.Tokens {
 		t.joinCombat(id)
 	}
-	t.room.Combat.TurnOf = t.room.Combat.Order[0].TokenID
+	t.scene.Combat.TurnOf = t.scene.Combat.Order[0].TokenID
 }
 
 // joinCombat rolls initiative for a token and gives it a place in the order.
 func (t *Table) joinCombat(tokenID string) {
 	roll := rand.IntN(20) + 1
-	token := t.room.Tokens[tokenID]
+	token := t.scene.Tokens[tokenID]
 	if c := t.room.Characters[token.CharacterID]; c != nil {
 		roll += modifier(c.Dex)
 	} else if m := t.room.Monsters[token.MonsterID]; m != nil {
 		roll += modifier(m.Dex)
 	}
-	t.room.Combat.Order = append(t.room.Combat.Order, &TurnEntry{TokenID: tokenID, Initiative: roll})
-	t.room.Combat.sort()
+	t.scene.Combat.Order = append(t.scene.Combat.Order, &TurnEntry{TokenID: tokenID, Initiative: roll})
+	t.scene.Combat.sort()
 }
 
 func (c *Combat) sort() {
@@ -74,7 +74,7 @@ func modifier(score int) int {
 }
 
 func (t *Table) nextTurn() {
-	c := t.room.Combat
+	c := t.scene.Combat
 	place := slices.IndexFunc(c.Order, func(e *TurnEntry) bool { return e.TokenID == c.TurnOf })
 	if place++; place >= len(c.Order) {
 		place = 0
@@ -87,7 +87,7 @@ func (t *Table) nextTurn() {
 }
 
 func (t *Table) leaveCombat(tokenID string) {
-	c := t.room.Combat
+	c := t.scene.Combat
 	if c == nil {
 		return
 	}
@@ -96,24 +96,24 @@ func (t *Table) leaveCombat(tokenID string) {
 	}
 	c.Order = slices.DeleteFunc(c.Order, func(e *TurnEntry) bool { return e.TokenID == tokenID })
 	if len(c.Order) == 0 {
-		t.room.Combat = nil
+		t.scene.Combat = nil
 	}
 }
 
 // combatMessage handles everything the turn bar can do.
 func (t *Table) combatMessage(m Message, from *Player) {
-	c := t.room.Combat
+	c := t.scene.Combat
 	if m.Type == "startCombat" {
 		if from.dm {
 			t.startCombat()
 		}
 	} else if c != nil {
-		turnToken := t.room.Tokens[c.TurnOf]
+		turnToken := t.scene.Tokens[c.TurnOf]
 		theirTurn := turnToken != nil && t.canEditToken(from, turnToken)
 		switch m.Type {
 		case "endCombat":
 			if from.dm {
-				t.room.Combat = nil
+				t.scene.Combat = nil
 			}
 		case "nextTurn":
 			// The browser says whose turn it wants to end, so that a double
@@ -129,7 +129,7 @@ func (t *Table) combatMessage(m Message, from *Player) {
 				}
 			}
 		case "joinCombat":
-			if from.dm && t.room.Tokens[m.ID] != nil && t.turnEntry(m.ID) == nil {
+			if from.dm && t.scene.Tokens[m.ID] != nil && t.turnEntry(m.ID) == nil {
 				t.joinCombat(m.ID)
 			}
 		case "leaveCombat":
@@ -137,7 +137,7 @@ func (t *Table) combatMessage(m Message, from *Player) {
 				t.leaveCombat(m.ID)
 			}
 		case "setInitiative":
-			token := t.room.Tokens[m.ID]
+			token := t.scene.Tokens[m.ID]
 			if token == nil || !t.canEditToken(from, token) {
 				return
 			}
@@ -156,20 +156,20 @@ func (t *Table) combatMessage(m Message, from *Player) {
 // sendCombat tells each player about the turns they may know of. A monster they
 // can't see is left out of the list, even when it's that monster's turn.
 func (t *Table) sendCombat() {
-	for _, p := range t.players {
+	for _, p := range t.here() {
 		p.sendIfNew("combat", object{"type": "combat", "combat": t.combatFor(p)})
 	}
 }
 
 func (t *Table) combatFor(p *Player) any {
-	c := t.room.Combat
+	c := t.scene.Combat
 	if c == nil {
 		return nil
 	}
 	order := []object{}
 	turnOf := ""
 	for _, entry := range c.Order {
-		token := t.room.Tokens[entry.TokenID]
+		token := t.scene.Tokens[entry.TokenID]
 		if token == nil || !t.knowsOf(p, token) {
 			continue
 		}
@@ -302,19 +302,19 @@ func (t *Table) walk(token *Token, toX, toY int, from *Player, free bool) bool {
 	if from.dm && (entry == nil || free) {
 		return true
 	}
-	path := newGround(t.room.Map).route(token, toX, toY)
+	path := newGround(t.scene.Map).route(token, toX, toY)
 	if path == nil {
 		return false
 	}
 	if entry != nil {
 		feet := len(path) * feetPerSquare
-		if feet > t.feetLeft(token, entry) || (!from.dm && t.room.Combat.TurnOf != token.ID) {
+		if feet > t.feetLeft(token, entry) || (!from.dm && t.scene.Combat.TurnOf != token.ID) {
 			return false
 		}
 		entry.Moved += feet
 	}
 	// Look around at every step, so you notice the rooms you walk past.
-	if t.room.Map.Vision {
+	if t.scene.Map.Vision {
 		for _, s := range path {
 			token.X, token.Y = s.x, s.y
 			t.updateSights()
@@ -330,7 +330,7 @@ func (t *Table) moveGroup(m Message) {
 	dx, dy := clamp(m.X, -80, 80), clamp(m.Y, -80, 80)
 	var tokens []*Token
 	for _, id := range m.IDs {
-		if token := t.room.Tokens[id]; token != nil && !slices.Contains(tokens, token) {
+		if token := t.scene.Tokens[id]; token != nil && !slices.Contains(tokens, token) {
 			tokens = append(tokens, token)
 		}
 	}
@@ -339,13 +339,13 @@ func (t *Table) moveGroup(m Message) {
 		return (b.X*dx + b.Y*dy) - (a.X*dx + a.Y*dy)
 	})
 
-	ground := newGround(t.room.Map)
+	ground := newGround(t.scene.Map)
 	for _, token := range tokens {
 		wantX, wantY := token.X+dx, token.Y+dy
 		entry := t.turnEntry(token.ID)
 		if entry == nil || m.On {
 			token.X, token.Y = wantX, wantY
-			token.tidy(t.room.Map)
+			token.tidy(t.scene.Map)
 			t.moveToFreeSpot(token)
 			continue
 		}
@@ -375,7 +375,7 @@ func (t *Table) moveGroup(m Message) {
 // arrive finds a place for a character that a player puts on the map: next to a
 // friend if there is one, and never inside rock or on top of somebody.
 func (t *Table) arrive(token *Token) {
-	for _, other := range t.room.Tokens {
+	for _, other := range t.scene.Tokens {
 		if c := t.room.Characters[other.CharacterID]; c != nil && c.OwnerID != "" && !other.Hidden {
 			token.X, token.Y = other.X, other.Y
 			break
@@ -385,7 +385,7 @@ func (t *Table) arrive(token *Token) {
 }
 
 func (t *Table) moveToFreeSpot(token *Token) {
-	ground := newGround(t.room.Map)
+	ground := newGround(t.scene.Map)
 	best, bestAway := step{token.X, token.Y}, 1e9
 	for y := 0; y < ground.rows; y++ {
 		for x := 0; x < ground.cols; x++ {
@@ -400,7 +400,7 @@ func (t *Table) moveToFreeSpot(token *Token) {
 
 // isTaken says if somebody stands there, not counting the token itself.
 func (t *Table) isTaken(x, y, size int, except string) bool {
-	for _, token := range t.room.Tokens {
+	for _, token := range t.scene.Tokens {
 		if token.ID != except && x+size > token.X && x < token.X+token.Size && y+size > token.Y && y < token.Y+token.Size {
 			return true
 		}

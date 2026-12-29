@@ -10,19 +10,19 @@ import (
 // open. "S" is Sam's character and "g" is a goblin.
 func drawTable(drawing ...string) *Table {
 	table, _ := testTable()
-	table.room.Tokens = map[string]*Token{}
+	table.scene.Tokens = map[string]*Token{}
 	table.room.Characters["hero"].OwnerID = "sam"
-	table.room.Map = Map{Cols: len(drawing[0]), Rows: len(drawing), Vision: true}
+	table.scene.Map = Map{Cols: len(drawing[0]), Rows: len(drawing), Vision: true}
 	for y, row := range drawing {
 		for x, letter := range row {
 			if letter != '#' {
-				table.room.Map.Floor = append(table.room.Map.Floor, string(rune('0'+x))+","+string(rune('0'+y)))
+				table.scene.Map.Floor = append(table.scene.Map.Floor, string(rune('0'+x))+","+string(rune('0'+y)))
 			}
 			switch letter {
 			case 'S':
-				table.room.Tokens["sam-token"] = &Token{ID: "sam-token", CharacterID: "hero", X: x, Y: y, Size: 1}
+				table.scene.Tokens["sam-token"] = &Token{ID: "sam-token", CharacterID: "hero", X: x, Y: y, Size: 1}
 			case 'g':
-				table.room.Tokens["goblin"] = &Token{ID: "goblin", Name: "Goblin", X: x, Y: y, Size: 1}
+				table.scene.Tokens["goblin"] = &Token{ID: "goblin", Name: "Goblin", X: x, Y: y, Size: 1}
 			}
 		}
 	}
@@ -31,7 +31,7 @@ func drawTable(drawing ...string) *Table {
 
 func sightOf(table *Table) string {
 	table.updateSights()
-	return strings.Join(table.sights["sam"].rows(), "\n")
+	return strings.Join(table.scene.sights["sam"].rows(), "\n")
 }
 
 func TestDarkvisionStopsAtWalls(t *testing.T) {
@@ -49,7 +49,7 @@ func TestDarkvisionStopsAtWalls(t *testing.T) {
 
 func TestInTheDarkYouOnlySeeNextToYou(t *testing.T) {
 	table := drawTable("S.......g")
-	table.room.Map.Rows = 1
+	table.scene.Map.Rows = 1
 	if got := sightOf(table); got != "220000000" {
 		t.Errorf("without light, sam sees %s", got)
 	}
@@ -92,9 +92,9 @@ func TestWalkingTakesFeetFromYourTurn(t *testing.T) {
 		"########.",
 		"g........")
 	dm, sam := sit(table, ""), sit(table, "sam")
-	hero := table.room.Tokens["sam-token"]
+	hero := table.scene.Tokens["sam-token"]
 	table.handle(Message{Type: "startCombat"}, dm)
-	table.room.Combat.TurnOf = "sam-token"
+	table.scene.Combat.TurnOf = "sam-token"
 	move := func(fields string) { table.handle(update("tokens", "sam-token", fields), sam) }
 
 	move(`{"x":4}`) // 20 feet
@@ -112,19 +112,19 @@ func TestWalkingTakesFeetFromYourTurn(t *testing.T) {
 	}
 	table.handle(Message{Type: "nextTurn", ID: "sam-token"}, sam)
 	table.handle(Message{Type: "nextTurn", ID: "sam-token"}, sam) // a double click
-	if table.room.Combat.TurnOf != "goblin" {
-		t.Errorf("after sam's turn: %+v", table.room.Combat)
+	if table.scene.Combat.TurnOf != "goblin" {
+		t.Errorf("after sam's turn: %+v", table.scene.Combat)
 	}
 	move(`{"x":6}`)
 	if hero.X != 7 {
 		t.Error("sam moved on the goblin's turn")
 	}
 	table.handle(Message{Type: "nextTurn", ID: "goblin"}, sam)
-	if table.room.Combat.TurnOf != "goblin" {
+	if table.scene.Combat.TurnOf != "goblin" {
 		t.Error("sam ended the goblin's turn")
 	}
 	table.handle(Message{Type: "remove", Collection: "tokens", ID: "goblin"}, dm)
-	if c := table.room.Combat; c == nil || c.TurnOf != "sam-token" || len(c.Order) != 1 {
+	if c := table.scene.Combat; c == nil || c.TurnOf != "sam-token" || len(c.Order) != 1 {
 		t.Errorf("after the goblin is gone: %+v", c)
 	}
 }
@@ -137,7 +137,7 @@ func TestPlayersCannotWalkThroughRock(t *testing.T) {
 	for _, fields := range []string{`{"x":2}`, `{"x":1}`, `{"x":1,"y":1}`} {
 		table.handle(Message{Type: "update", Collection: "tokens", ID: "sam-token", Fields: json.RawMessage(fields)}, sam)
 	}
-	if hero := table.room.Tokens["sam-token"]; hero.X != 0 || hero.Y != 0 {
+	if hero := table.scene.Tokens["sam-token"]; hero.X != 0 || hero.Y != 0 {
 		t.Errorf("sam walked through rock to %d,%d", hero.X, hero.Y)
 	}
 }

@@ -70,6 +70,13 @@ type Map struct {
 
 	Vision   bool     `json:"vision"`   // players only see what their character sees
 	Explored []string `json:"explored"` // squares the party has seen
+
+	Start *Spot `json:"start"` // where the party arrives, nil for the first room
+}
+
+type Spot struct {
+	X int `json:"x"`
+	Y int `json:"y"`
 }
 
 type MapImage struct {
@@ -89,12 +96,17 @@ type Room struct {
 	Code       string                `json:"code"`   // lets you in as a player
 	DMCode     string                `json:"dmCode"` // lets you in as the DM
 	People     map[string]*Person    `json:"people"`
-	Map        Map                   `json:"map"`
-	Tokens     map[string]*Token     `json:"tokens"`
 	Characters map[string]*Character `json:"characters"`
 	Monsters   map[string]*Monster   `json:"monsters"`
-	Combat     *Combat               `json:"combat"` // nil when nobody is fighting
 	Log        []Entry               `json:"log"`
+
+	Scenes map[string]*Scene `json:"scenes"`
+	Live   string            `json:"live"` // id of the scene where the players are
+
+	// From before there were several maps. Only read, see openScenes.
+	OldMap    *Map              `json:"map,omitempty"`
+	OldTokens map[string]*Token `json:"tokens,omitempty"`
+	OldCombat *Combat           `json:"combat,omitempty"`
 }
 
 func newToken() Token {

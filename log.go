@@ -106,7 +106,7 @@ func (t *Table) logHurt(collection, id string, amount int, from *Player) {
 		t.log(entry)
 		return
 	}
-	for _, token := range t.room.Tokens {
+	for _, token := range t.scene.Tokens {
 		if token.MonsterID != id {
 			continue
 		}

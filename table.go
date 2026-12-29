@@ -8,7 +8,7 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
+	"os"
 	"slices"
 	"sync"
 )
@@ -22,8 +22,7 @@ type Table struct {
 	changed bool // true when there is something to save
 	dataDir string
 
-	sights     map[string]Sight // what each person sees, by person id
-	partySight Sight            // what the whole party sees together
+	scene *Scene // the scene that the current message is about, see scenes.go
 }
 
 // Message is anything a browser can send. Each type uses only some fields.
@@ -64,6 +63,7 @@ type object map[string]any
 func (t *Table) handle(m Message, from *Player) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.scene = t.sceneOf(from)
 
 	switch m.Type {
 	case "add":
@@ -85,6 +85,11 @@ func (t *Table) handle(m Message, from *Player) {
 		return
 	}
 	switch m.Type {
+	case "addMap", "renameMap", "viewMap", "showMap", "deleteMap":
+		t.sceneMessage(m, from)
+	case "setStart":
+		t.scene.Map.Start = &Spot{clamp(m.X, 0, t.scene.Map.Cols-1), clamp(m.Y, 0, t.scene.Map.Rows-1)}
+		t.mapChanged()
 	case "deploy":
 		t.deploy(m, from)
 	case "moveGroup":
@@ -96,14 +101,17 @@ func (t *Table) handle(m Message, from *Player) {
 	case "resizeMap":
 		t.resizeMap(m.Cols, m.Rows)
 	case "setVision":
-		t.room.Map.Vision = m.On
+		t.scene.Map.Vision = m.On
 		t.mapChanged()
 	case "forgetExplored":
-		t.room.Map.Explored = nil
+		t.scene.Map.Explored = nil
 		t.mapChanged()
 	case "removeImage":
-		t.room.Map.Image = nil
-		t.room.Map.Explored = nil
+		if t.scene.Map.Image != nil {
+			os.Remove(t.imageFile(t.scene.Map.Image.ID))
+		}
+		t.scene.Map.Image = nil
+		t.scene.Map.Explored = nil
 		t.mapChanged()
 	}
 }
@@ -113,7 +121,7 @@ func (t *Table) add(m Message, from *Player) {
 	switch m.Collection {
 	case "tokens":
 		token := newToken()
-		if len(t.room.Tokens) >= maxItems || json.Unmarshal(m.Fields, &token) != nil {
+		if len(t.scene.Tokens) >= maxItems || json.Unmarshal(m.Fields, &token) != nil {
 			return
 		}
 		token.ID = id
@@ -124,16 +132,19 @@ func (t *Table) add(m Message, from *Player) {
 			}
 			token.Hidden = false
 		}
-		token.tidy(t.room.Map)
+		token.tidy(t.scene.Map)
 		if !from.dm {
 			t.arrive(&token)
 		}
-		t.room.Tokens[id] = &token
+		if token.CharacterID != "" {
+			t.takeFromOtherMaps(token.CharacterID)
+		}
+		t.scene.Tokens[id] = &token
 		if from.dm && token.CharacterID == "" {
 			t.giveStats()
 			t.tell("monsters", token.MonsterID, nil, "")
 		}
-		if t.room.Combat != nil {
+		if t.scene.Combat != nil {
 			t.joinCombat(id)
 		}
 	case "characters":
@@ -147,7 +158,7 @@ func (t *Table) add(m Message, from *Player) {
 		t.room.Characters[id] = &character
 	case "monsters": // a new one for the DM's own list
 		monster := newMonster()
-		if !from.dm || len(t.room.Monsters) >= 2*maxItems || json.Unmarshal(m.Fields, &monster) != nil {
+		if !from.dm || len(t.room.Monsters) >= 20*maxItems || json.Unmarshal(m.Fields, &monster) != nil {
 			return
 		}
 		monster.ID, monster.Saved = id, true
@@ -162,7 +173,7 @@ func (t *Table) add(m Message, from *Player) {
 }
 
 func (t *Table) isOnMap(characterID string) bool {
-	for _, token := range t.room.Tokens {
+	for _, token := range t.scene.Tokens {
 		if token.CharacterID == characterID {
 			return true
 		}
@@ -173,7 +184,7 @@ func (t *Table) isOnMap(characterID string) bool {
 func (t *Table) update(m Message, from *Player) {
 	switch m.Collection {
 	case "tokens":
-		token, found := t.room.Tokens[m.ID]
+		token, found := t.scene.Tokens[m.ID]
 		if !found || !t.canSeeToken(from, token) {
 			return
 		}
@@ -189,7 +200,7 @@ func (t *Table) update(m Message, from *Player) {
 			if !from.dm {
 				next.keepSecretFields(*token)
 			}
-			next.tidy(t.room.Map)
+			next.tidy(t.scene.Map)
 			moved := next.X != token.X || next.Y != token.Y
 			if moved && !t.walk(token, next.X, next.Y, from, m.On) {
 				t.refuse(m, token, from)
@@ -226,7 +237,7 @@ func (t *Table) update(m Message, from *Player) {
 		}
 		t.tell(m.Collection, m.ID, pick(character, m.Fields), from.id)
 
-		t.look() // a new owner, a torch or darkvision changes who sees what
+		t.lookEverywhere() // a new owner, a torch or darkvision changes who sees what
 
 	case "monsters":
 		monster, found := t.room.Monsters[m.ID]
@@ -259,7 +270,7 @@ func (t *Table) refuse(m Message, item any, from *Player) {
 func (t *Table) remove(m Message, from *Player) {
 	switch m.Collection {
 	case "tokens":
-		token, found := t.room.Tokens[m.ID]
+		token, found := t.scene.Tokens[m.ID]
 		if !found || !t.canEditToken(from, token) {
 			return
 		}
@@ -273,11 +284,8 @@ func (t *Table) remove(m Message, from *Player) {
 		if !found || !t.canEditCharacter(from, character) {
 			return
 		}
-		for id, token := range t.room.Tokens {
-			if token.CharacterID == m.ID {
-				t.removeToken(id)
-			}
-		}
+		t.removeCharacterToken(m.ID)
+		t.takeFromOtherMaps(m.ID)
 		delete(t.room.Characters, m.ID)
 		t.tell("characters", m.ID, nil, from.id)
 		t.look()
@@ -295,11 +303,11 @@ func (t *Table) remove(m Message, from *Player) {
 
 func (t *Table) removeToken(id string) {
 	t.leaveCombat(id)
-	if monsterID := t.room.Tokens[id].MonsterID; monsterID != "" {
+	if monsterID := t.scene.Tokens[id].MonsterID; monsterID != "" {
 		delete(t.room.Monsters, monsterID)
 		t.tell("monsters", monsterID, nil, "")
 	}
-	delete(t.room.Tokens, id)
+	delete(t.scene.Tokens, id)
 	t.tell("tokens", id, nil, "")
 	t.look()
 }
@@ -307,15 +315,15 @@ func (t *Table) removeToken(id string) {
 // carve opens squares up, or fills them with rock.
 func (t *Table) carve(cells []string, open bool) {
 	floor := map[string]bool{}
-	for _, cell := range t.room.Map.Floor {
+	for _, cell := range t.scene.Map.Floor {
 		floor[cell] = true
 	}
 	for _, cell := range cells {
 		x, y, ok := parseCell(cell)
-		if !ok || x >= t.room.Map.Cols || y >= t.room.Map.Rows {
+		if !ok || x >= t.scene.Map.Cols || y >= t.scene.Map.Rows {
 			continue
 		}
-		key := fmt.Sprintf("%d,%d", x, y)
+		key := cellKey(x, y)
 		if open {
 			floor[key] = true
 		} else {
@@ -327,16 +335,16 @@ func (t *Table) carve(cells []string, open bool) {
 		list = append(list, cell)
 	}
 	slices.Sort(list)
-	t.room.Map.Floor = list
+	t.scene.Map.Floor = list
 	t.mapChanged()
 }
 
 func (t *Table) resizeMap(cols, rows int) {
-	t.room.Map.Cols = clamp(cols, 5, 80)
-	t.room.Map.Rows = clamp(rows, 5, 80)
-	for _, token := range t.room.Tokens {
+	t.scene.Map.Cols = clamp(cols, 5, 80)
+	t.scene.Map.Rows = clamp(rows, 5, 80)
+	for _, token := range t.scene.Tokens {
 		x, y := token.X, token.Y
-		token.tidy(t.room.Map) // moves it back if it fell off the edge
+		token.tidy(t.scene.Map) // moves it back if it fell off the edge
 		if token.X != x || token.Y != y {
 			t.tell("tokens", token.ID, object{"x": token.X, "y": token.Y}, "")
 		}

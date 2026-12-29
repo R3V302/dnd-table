@@ -27,6 +27,7 @@ type Player struct {
 	name     string
 	personID string // which Person this is, or empty for the DM
 	dm       bool
+	sceneID  string            // the map it shows, which only the DM can choose
 	knows    map[string]bool   // ids of the tokens and characters it has been sent
 	last     map[string]string // the latest map and turns it was sent
 	conn     *websocket.Conn
@@ -174,11 +175,16 @@ func (t *Table) sitDown(p *Player) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.updateSights()
+	t.players = append(t.players, p)
+	t.enter(p, t.sceneOf(p))
+	t.sendPlayers()
+}
 
+// welcome sends a player everything they may know about the scene they are in.
+func (t *Table) welcome(p *Player) {
 	// Only put in what this player is allowed to see.
 	tokens := map[string]*Token{}
-	for id, token := range t.room.Tokens {
+	for id, token := range t.scene.Tokens {
 		if t.canSeeToken(p, token) {
 			tokens[id] = token
 			p.knows[id] = true
@@ -194,17 +200,24 @@ func (t *Table) sitDown(p *Player) {
 	monsters := map[string]*Monster{}
 	if p.dm {
 		for id, monster := range t.room.Monsters {
-			monsters[id] = monster
-			p.knows[id] = true
+			if monster.Saved {
+				monsters[id] = monster
+				p.knows[id] = true
+			}
+		}
+		for _, token := range t.scene.Tokens {
+			if monster := t.room.Monsters[token.MonsterID]; monster != nil {
+				monsters[monster.ID] = monster
+				p.knows[monster.ID] = true
+			}
 		}
 	}
 	p.sendObject(object{
 		"type": "welcome", "version": version, "you": p.id, "personId": p.personID, "dm": p.dm,
 		"map": t.mapFor(p), "tokens": tokens, "characters": characters, "monsters": monsters,
 		"combat": t.combatFor(p), "log": t.logFor(p),
+		"maps": t.mapsFor(p)["maps"], "live": t.room.Live,
 	})
-	t.players = append(t.players, p)
-	t.sendPlayers()
 }
 
 func (t *Table) leave(p *Player) {

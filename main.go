@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -120,15 +119,20 @@ func main() {
 
 func (t *Table) sendImage(w http.ResponseWriter, r *http.Request) {
 	t.mu.Lock()
-	image := t.room.Map.Image
+	var image *MapImage
+	for _, scene := range t.room.Scenes {
+		if i := scene.Map.Image; i != nil && i.ID == r.PathValue("id") {
+			image = i
+		}
+	}
 	t.mu.Unlock()
-	if image == nil || image.ID != r.PathValue("id") {
+	if image == nil {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", image.Type)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeFile(w, r, t.imageFile())
+	http.ServeFile(w, r, t.imageFile(image.ID))
 }
 
 func (t *Table) receiveImage(w http.ResponseWriter, r *http.Request) {
@@ -150,18 +154,22 @@ func (t *Table) receiveImage(w http.ResponseWriter, r *http.Request) {
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	temporary := filepath.Join(t.dataDir, "map-image.tmp")
-	if err := os.WriteFile(temporary, data, 0o600); err != nil {
+	scene := t.room.Scenes[r.Header.Get("X-Map-ID")]
+	if scene == nil {
+		http.Error(w, "That map is gone. Refresh the page.", http.StatusNotFound)
+		return
+	}
+	t.scene = scene
+	image := &MapImage{ID: newID(), Type: kind}
+	if err := os.WriteFile(t.imageFile(image.ID), data, 0o600); err != nil {
 		log.Println("could not save picture:", err)
 		http.Error(w, "The server could not save that picture.", http.StatusInternalServerError)
 		return
 	}
-	if err := os.Rename(temporary, t.imageFile()); err != nil {
-		log.Println("could not save picture:", err)
-		http.Error(w, "The server could not save that picture.", http.StatusInternalServerError)
-		return
+	if old := scene.Map.Image; old != nil {
+		os.Remove(t.imageFile(old.ID))
 	}
-	t.room.Map.Image = &MapImage{ID: newID(), Type: kind}
-	t.room.Map.Explored = nil
+	scene.Map.Image = image
+	t.scene.Map.Explored = nil
 	t.mapChanged()
 }

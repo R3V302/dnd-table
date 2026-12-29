@@ -79,6 +79,8 @@ func newGround(m Map) Ground {
 	return g
 }
 
+func cellKey(x, y int) string { return fmt.Sprintf("%d,%d", x, y) }
+
 func parseCell(cell string) (x, y int, ok bool) {
 	_, err := fmt.Sscanf(cell, "%d,%d", &x, &y)
 	return x, y, err == nil && x >= 0 && y >= 0
@@ -147,11 +149,11 @@ func crossings(from, to float64) (step int, first, every float64) {
 
 // updateSights works out what everybody sees now, and remembers it.
 func (t *Table) updateSights() {
-	t.sights = map[string]Sight{}
-	if !t.room.Map.Vision {
+	t.scene.sights = map[string]Sight{}
+	if !t.scene.Map.Vision {
 		return
 	}
-	m := t.room.Map
+	m := t.scene.Map
 	ground := newGround(m)
 	light := t.lightLevels(ground)
 
@@ -163,37 +165,37 @@ func (t *Table) updateSights() {
 	}
 	explored := len(m.Explored)
 
-	for _, token := range t.room.Tokens {
+	for _, token := range t.scene.Tokens {
 		character, found := t.room.Characters[token.CharacterID]
 		if !found || character.OwnerID == "" {
 			continue
 		}
-		sight, started := t.sights[character.OwnerID]
+		sight, started := t.scene.sights[character.OwnerID]
 		if !started {
 			sight = newSight(m)
-			t.sights[character.OwnerID] = sight
+			t.scene.sights[character.OwnerID] = sight
 		}
 		lookAround(ground, light, token, character, sight)
 	}
 
-	for _, sight := range t.sights {
+	for _, sight := range t.scene.sights {
 		for y, row := range sight {
 			for x, level := range row {
 				if level > unknown && party[y][x] == unknown {
-					t.room.Map.Explored = append(t.room.Map.Explored, fmt.Sprintf("%d,%d", x, y))
+					t.scene.Map.Explored = append(t.scene.Map.Explored, fmt.Sprintf("%d,%d", x, y))
 				}
 				party.raise(x, y, level)
 			}
 		}
 	}
-	if len(t.room.Map.Explored) != explored {
+	if len(t.scene.Map.Explored) != explored {
 		t.changed = true
 	}
 	// Everybody shares the party's memory, but not each other's eyes.
-	for _, sight := range t.sights {
+	for _, sight := range t.scene.sights {
 		sight.remember(party)
 	}
-	t.partySight = party
+	t.scene.partySight = party
 }
 
 func (s Sight) remember(party Sight) {
@@ -208,8 +210,8 @@ func (s Sight) remember(party Sight) {
 
 // lightLevels works out how brightly each square is lit by what people carry.
 func (t *Table) lightLevels(g Ground) Sight {
-	light := newSight(t.room.Map)
-	for _, token := range t.room.Tokens {
+	light := newSight(t.scene.Map)
+	for _, token := range t.scene.Tokens {
 		character, found := t.room.Characters[token.CharacterID]
 		if !found || !character.Light || token.Hidden {
 			continue
@@ -275,7 +277,7 @@ func lookAround(g Ground, light Sight, token *Token, c *Character, sight Sight) 
 
 // inSight says if a player can see any part of a token.
 func (t *Table) inSight(p *Player, token *Token) bool {
-	sight, found := t.sights[p.personID]
+	sight, found := t.scene.sights[p.personID]
 	if !found {
 		return false
 	}
@@ -292,22 +294,25 @@ func (t *Table) inSight(p *Player, token *Token) bool {
 // mapFor is the map as one player may know it. Rooms they haven't found are
 // left out, so there is nothing to find by looking inside the browser.
 func (t *Table) mapFor(p *Player) object {
-	m := t.room.Map
+	m := t.scene.Map
 	view := object{
-		"cols": m.Cols, "rows": m.Rows, "floor": m.Floor, "image": m.Image,
-		"vision": m.Vision, "sight": nil,
+		"id": t.scene.ID, "cols": m.Cols, "rows": m.Rows, "floor": m.Floor, "image": m.Image,
+		"vision": m.Vision, "sight": nil, "start": nil,
+	}
+	if p.dm {
+		view["start"] = m.Start
 	}
 	if !m.Vision {
 		return view
 	}
 	if p.dm {
-		view["sight"] = t.partySight.rows() // the DM sees all, plus what the party sees
+		view["sight"] = t.scene.partySight.rows() // the DM sees all, plus what the party sees
 		return view
 	}
-	sight, found := t.sights[p.personID]
+	sight, found := t.scene.sights[p.personID]
 	if !found { // no character on the map, so only the party's memory
 		sight = newSight(m)
-		sight.remember(t.partySight)
+		sight.remember(t.scene.partySight)
 	}
 	floor := []string{}
 	for _, cell := range m.Floor {
@@ -324,10 +329,10 @@ func (t *Table) mapFor(p *Player) object {
 // player their new view, and makes tokens appear and disappear.
 func (t *Table) look() {
 	t.updateSights()
-	for _, p := range t.players {
+	for _, p := range t.here() {
 		p.sendIfNew("map", object{"type": "map", "map": t.mapFor(p)})
 	}
-	for id := range t.room.Tokens {
+	for id := range t.scene.Tokens {
 		t.tell("tokens", id, nil, "")
 	}
 	t.sendCombat()

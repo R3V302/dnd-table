@@ -74,6 +74,7 @@ export interface Person {
 }
 
 export interface GameMap {
+  id: string;
   cols: number;
   rows: number;
   floor: string[]; // open squares, written as "x,y"
@@ -82,6 +83,12 @@ export interface GameMap {
   // How well each square is seen, one line of text per row, or null when vision
   // is off. 0 = never seen, 1 = remembered, 2 = dimly, 3 = clearly.
   sight: string[] | null;
+  start: { x: number; y: number } | null; // where the party arrives, only for the DM
+}
+
+export interface MapName {
+  id: string;
+  name: string;
 }
 
 export interface TurnEntry {
@@ -139,6 +146,11 @@ export type ClientMessage =
   | { type: 'removeImage' }
   | { type: 'setVision'; on: boolean }
   | { type: 'forgetExplored' }
+  | { type: 'addMap'; name: string }
+  | { type: 'renameMap'; id: string; name: string }
+  | { type: 'viewMap' | 'deleteMap'; id: string }
+  | { type: 'showMap'; id: string; on: boolean } // on brings the party along
+  | { type: 'setStart'; x: number; y: number }
   | { type: 'startCombat' }
   | { type: 'endCombat' }
   | { type: 'nextTurn' | 'dash' | 'joinCombat' | 'leaveCombat'; id: string }
@@ -156,7 +168,9 @@ export type ServerMessage =
   | { type: 'whoAreYou'; people: Person[] }
   | { type: 'welcome'; version: string; you: string; personId: string; dm: boolean; map: GameMap;
       tokens: Record<string, Token>; characters: Record<string, Character>;
-      monsters: Record<string, Monster>; combat: Combat | null; log: LogEntry[] }
+      monsters: Record<string, Monster>; combat: Combat | null; log: LogEntry[];
+      maps: MapName[]; live: string }
+  | { type: 'maps'; maps: MapName[]; live: string }
   | { type: 'log'; entry: LogEntry }
   | { type: 'combat'; combat: Combat | null }
   | { type: 'players'; online: string[]; people: Person[] }
