@@ -1,31 +1,37 @@
 // How far a token can walk. The server checks every move again (see route() and
 // walk() in combat.go). This copy is only for showing it on the map.
 
+import { $ } from './dom';
 import { game, canEditToken } from './net';
 import type { Token } from './types';
 
 export const FEET = 5; // one square
 
-export const inFight = (token: Token) =>
-  !!game.combat?.order.some((entry) => entry.tokenId === token.id);
-const isTheirTurn = (token: Token) => game.combat?.turnOf === token.id;
+const freely = $<HTMLInputElement>('move-freely');
 
-// Feet left this turn. When it isn't their turn, how far they could go on it.
-// Players don't know how fast a monster is, so for them it's null.
+// In a fight, the DM can still push or teleport somebody.
+export const movesFreely = () => game.dm && freely.checked;
+
+const entryOf = (token: Token) =>
+  game.combat?.order.find((entry) => entry.tokenId === token.id);
+export const inFight = (token: Token) => !!entryOf(token);
+
+// Feet left this round, or the full speed when there is no fight. Players don't
+// know how fast a monster is, so for them it's null.
 export function feetLeft(token: Token): number | null {
   const walker = game.characters[token.characterId] ?? game.monsters[token.monsterId];
   if (!walker) return null;
-  if (!game.combat || !isTheirTurn(token)) return walker.speed;
-  return Math.max(0, walker.speed + game.combat.dashed - game.combat.moved);
+  const entry = entryOf(token);
+  return entry ? Math.max(0, walker.speed + entry.dashed - entry.moved) : walker.speed;
 }
 
-export const canMoveNow = (token: Token) =>
-  canEditToken(token) && (game.dm || !inFight(token) || isTheirTurn(token));
-
-// The most feet a player may move the token now. Nothing limits the DM, or
-// anybody outside a fight.
+// The most feet a token may move now. Outside a fight there is no limit.
 export const moveLimit = (token: Token) =>
-  (!game.dm && inFight(token) ? feetLeft(token) ?? 0 : Infinity);
+  (inFight(token) && !movesFreely() ? feetLeft(token) ?? 0 : Infinity);
+
+export const canMoveNow = (token: Token) =>
+  canEditToken(token) && moveLimit(token) > 0
+  && (game.dm || !inFight(token) || game.combat?.turnOf === token.id);
 
 // Every square a token can walk to, and how many feet away it is. It spreads
 // out from the token like water, one step at a time, and rock stops it.

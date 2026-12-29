@@ -199,7 +199,7 @@ func (t *Table) sitDown(p *Player) {
 		}
 	}
 	p.sendObject(object{
-		"type": "welcome", "you": p.id, "personId": p.personID, "dm": p.dm,
+		"type": "welcome", "version": version, "you": p.id, "personId": p.personID, "dm": p.dm,
 		"map": t.mapFor(p), "tokens": tokens, "characters": characters, "monsters": monsters,
 		"combat": t.combatFor(p), "log": t.logFor(p),
 	})

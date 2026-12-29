@@ -12,14 +12,33 @@ const feetPerSquare = 5
 type Combat struct {
 	Round  int          `json:"round"`
 	TurnOf string       `json:"turnOf"` // id of the token whose turn it is
-	Moved  int          `json:"moved"`  // feet walked this turn
-	Dashed int          `json:"dashed"` // extra feet from dashing this turn
 	Order  []*TurnEntry `json:"order"`  // highest initiative first
 }
 
+// TurnEntry is one token in the fight. Everybody has their own movement, which
+// comes back when a new round starts.
 type TurnEntry struct {
 	TokenID    string `json:"tokenId"`
 	Initiative int    `json:"initiative"`
+	Moved      int    `json:"moved"`  // feet walked this round
+	Dashed     int    `json:"dashed"` // extra feet from dashing this round
+}
+
+// turnEntry is a token's place in the fight, or nil if it isn't in one.
+func (t *Table) turnEntry(tokenID string) *TurnEntry {
+	if t.room.Combat != nil {
+		for _, entry := range t.room.Combat.Order {
+			if entry.TokenID == tokenID {
+				return entry
+			}
+		}
+	}
+	return nil
+}
+
+// feetLeft is how far a token in a fight can still walk this round.
+func (t *Table) feetLeft(token *Token, entry *TurnEntry) int {
+	return max(0, t.speedOf(token)+entry.Dashed-entry.Moved)
 }
 
 func (t *Table) startCombat() {
@@ -60,9 +79,11 @@ func (t *Table) nextTurn() {
 	if place++; place >= len(c.Order) {
 		place = 0
 		c.Round++
+		for _, entry := range c.Order {
+			entry.Moved, entry.Dashed = 0, 0
+		}
 	}
 	c.TurnOf = c.Order[place].TokenID
-	c.Moved, c.Dashed = 0, 0
 }
 
 func (t *Table) leaveCombat(tokenID string) {
@@ -102,10 +123,13 @@ func (t *Table) combatMessage(m Message, from *Player) {
 			}
 		case "dash":
 			if theirTurn && m.ID == c.TurnOf {
-				c.Dashed += t.speedOf(turnToken)
+				// Once for players. The DM can allow more, such as for a rogue.
+				if entry := t.turnEntry(c.TurnOf); entry != nil && (from.dm || entry.Dashed == 0) {
+					entry.Dashed += t.speedOf(turnToken)
+				}
 			}
 		case "joinCombat":
-			if from.dm && t.room.Tokens[m.ID] != nil && !t.isInCombat(m.ID) {
+			if from.dm && t.room.Tokens[m.ID] != nil && t.turnEntry(m.ID) == nil {
 				t.joinCombat(m.ID)
 			}
 		case "leaveCombat":
@@ -143,21 +167,27 @@ func (t *Table) combatFor(p *Player) any {
 		return nil
 	}
 	order := []object{}
-	turnOf, moved, dashed := "", 0, 0
+	turnOf := ""
 	for _, entry := range c.Order {
 		token := t.room.Tokens[entry.TokenID]
 		if token == nil || !t.knowsOf(p, token) {
 			continue
 		}
+		// How far a monster walked is only for the DM.
+		moved, dashed := 0, 0
+		if t.canEditToken(p, token) || token.CharacterID != "" {
+			moved, dashed = entry.Moved, entry.Dashed
+		}
 		order = append(order, object{
 			"tokenId": entry.TokenID, "initiative": entry.Initiative,
 			"name": t.nameFor(p, token), "canEdit": t.canEditToken(p, token),
+			"moved": moved, "dashed": dashed,
 		})
 		if entry.TokenID == c.TurnOf {
-			turnOf, moved, dashed = c.TurnOf, c.Moved, c.Dashed
+			turnOf = c.TurnOf
 		}
 	}
-	return object{"round": c.Round, "turnOf": turnOf, "moved": moved, "dashed": dashed, "order": order}
+	return object{"round": c.Round, "turnOf": turnOf, "order": order}
 }
 
 // knowsOf: you always know your friends are in the fight, even in the dark.
@@ -199,23 +229,33 @@ func (g Ground) route(token *Token, toX, toY int) []step {
 			slices.Reverse(path)
 			return path
 		}
-		for dy := -1; dy <= 1; dy++ {
-			for dx := -1; dx <= 1; dx++ {
-				next := step{here.x + dx, here.y + dy}
-				if _, seen := from[next]; seen || !g.fits(next.x, next.y, token.Size) {
-					continue
-				}
-				// No squeezing diagonally past the corner of a wall.
-				if dx != 0 && dy != 0 &&
-					(!g.fits(here.x+dx, here.y, token.Size) || !g.fits(here.x, here.y+dy, token.Size)) {
-					continue
-				}
+		for _, next := range g.nextSteps(here, token.Size) {
+			if _, seen := from[next]; !seen {
 				from[next] = here
 				queue = append(queue, next)
 			}
 		}
 	}
 	return nil
+}
+
+// nextSteps lists the squares a token can step to from here.
+func (g Ground) nextSteps(here step, size int) []step {
+	var steps []step
+	for dy := -1; dy <= 1; dy++ {
+		for dx := -1; dx <= 1; dx++ {
+			next := step{here.x + dx, here.y + dy}
+			if next == here || !g.fits(next.x, next.y, size) {
+				continue
+			}
+			// No squeezing diagonally past the corner of a wall.
+			if dx != 0 && dy != 0 && (!g.fits(next.x, here.y, size) || !g.fits(here.x, next.y, size)) {
+				continue
+			}
+			steps = append(steps, next)
+		}
+	}
+	return steps
 }
 
 func (g Ground) fits(x, y, size int) bool {
@@ -229,20 +269,49 @@ func (g Ground) fits(x, y, size int) bool {
 	return true
 }
 
-// walk checks a player's move, and takes the feet from their turn. It returns
-// false if the move isn't allowed. The DM may put tokens anywhere, so this is
-// only for players.
-func (t *Table) walk(token *Token, toX, toY int) bool {
+// within finds every square a token can reach by walking at most this far, and
+// how many feet away each one is.
+func (g Ground) within(token *Token, limit int) map[step]int {
+	start := step{token.X, token.Y}
+	feet := map[step]int{start: 0}
+	queue := []step{start}
+	for len(queue) > 0 {
+		here := queue[0]
+		queue = queue[1:]
+		if feet[here]+feetPerSquare > limit {
+			continue
+		}
+		for _, next := range g.nextSteps(here, token.Size) {
+			if _, seen := feet[next]; !seen {
+				feet[next] = feet[here] + feetPerSquare
+				queue = append(queue, next)
+			}
+		}
+	}
+	return feet
+}
+
+// walk checks a move, and takes the feet from the token's movement. It returns
+// false if the move isn't allowed.
+//
+// Players always have to walk, and in a fight only on their own turn. The DM
+// may put tokens anywhere, except in a fight: there, monsters have a speed too.
+// With free, the DM can still push or teleport somebody.
+func (t *Table) walk(token *Token, toX, toY int, from *Player, free bool) bool {
+	entry := t.turnEntry(token.ID)
+	if from.dm && (entry == nil || free) {
+		return true
+	}
 	path := newGround(t.room.Map).route(token, toX, toY)
 	if path == nil {
 		return false
 	}
-	if c := t.room.Combat; c != nil && t.isInCombat(token.ID) {
+	if entry != nil {
 		feet := len(path) * feetPerSquare
-		if c.TurnOf != token.ID || c.Moved+feet > t.speedOf(token)+c.Dashed {
+		if feet > t.feetLeft(token, entry) || (!from.dm && t.room.Combat.TurnOf != token.ID) {
 			return false
 		}
-		c.Moved += feet
+		entry.Moved += feet
 	}
 	// Look around at every step, so you notice the rooms you walk past.
 	if t.room.Map.Vision {
@@ -254,18 +323,53 @@ func (t *Table) walk(token *Token, toX, toY int) bool {
 	return true
 }
 
-// countWalk keeps track of the feet a monster walks on its turn. Nothing stops
-// the DM from going further.
-func (t *Table) countWalk(token *Token, toX, toY int) {
-	c := t.room.Combat
-	if c == nil || c.TurnOf != token.ID || token.MonsterID == "" {
-		return
+// moveGroup moves several tokens the same way. In a fight, each one goes as far
+// as its own movement allows, and stops at the free square nearest to where it
+// was sent.
+func (t *Table) moveGroup(m Message) {
+	dx, dy := clamp(m.X, -80, 80), clamp(m.Y, -80, 80)
+	var tokens []*Token
+	for _, id := range m.IDs {
+		if token := t.room.Tokens[id]; token != nil && !slices.Contains(tokens, token) {
+			tokens = append(tokens, token)
+		}
 	}
-	c.Moved += len(newGround(t.room.Map).route(token, toX, toY)) * feetPerSquare
-}
+	// Those in front go first, so they are out of the way for the others.
+	slices.SortStableFunc(tokens, func(a, b *Token) int {
+		return (b.X*dx + b.Y*dy) - (a.X*dx + a.Y*dy)
+	})
 
-func (t *Table) isInCombat(tokenID string) bool {
-	return slices.ContainsFunc(t.room.Combat.Order, func(e *TurnEntry) bool { return e.TokenID == tokenID })
+	ground := newGround(t.room.Map)
+	for _, token := range tokens {
+		wantX, wantY := token.X+dx, token.Y+dy
+		entry := t.turnEntry(token.ID)
+		if entry == nil || m.On {
+			token.X, token.Y = wantX, wantY
+			token.tidy(t.room.Map)
+			t.moveToFreeSpot(token)
+			continue
+		}
+		best, bestFeet := step{token.X, token.Y}, 0
+		bestAway := distance(token.X, token.Y, wantX, wantY)
+		for square, feet := range ground.within(token, t.feetLeft(token, entry)) {
+			away := distance(square.x, square.y, wantX, wantY)
+			// Of two squares that are equally good, take the shortest walk, and
+			// then the first in reading order, so the result is always the same.
+			better := away < bestAway || (away == bestAway && (feet < bestFeet ||
+				(feet == bestFeet && (square.y < best.y || (square.y == best.y && square.x < best.x)))))
+			if better && !t.isTaken(square.x, square.y, token.Size, token.ID) {
+				best, bestFeet, bestAway = square, feet, away
+			}
+		}
+		token.X, token.Y = best.x, best.y
+		entry.Moved += bestFeet
+	}
+
+	t.changed = true
+	t.look()
+	for _, token := range tokens {
+		t.tell("tokens", token.ID, object{"x": token.X, "y": token.Y}, "")
+	}
 }
 
 // arrive finds a place for a character that a player puts on the map: next to a
@@ -286,7 +390,7 @@ func (t *Table) moveToFreeSpot(token *Token) {
 	for y := 0; y < ground.rows; y++ {
 		for x := 0; x < ground.cols; x++ {
 			away := distance(token.X, token.Y, x, y)
-			if away < bestAway && ground.fits(x, y, token.Size) && !t.isTaken(x, y, token.Size) {
+			if away < bestAway && ground.fits(x, y, token.Size) && !t.isTaken(x, y, token.Size, token.ID) {
 				best, bestAway = step{x, y}, away
 			}
 		}
@@ -294,9 +398,10 @@ func (t *Table) moveToFreeSpot(token *Token) {
 	token.X, token.Y = best.x, best.y
 }
 
-func (t *Table) isTaken(x, y, size int) bool {
+// isTaken says if somebody stands there, not counting the token itself.
+func (t *Table) isTaken(x, y, size int, except string) bool {
 	for _, token := range t.room.Tokens {
-		if x+size > token.X && x < token.X+token.Size && y+size > token.Y && y < token.Y+token.Size {
+		if token.ID != except && x+size > token.X && x < token.X+token.Size && y+size > token.Y && y < token.Y+token.Size {
 			return true
 		}
 	}

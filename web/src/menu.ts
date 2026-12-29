@@ -73,7 +73,8 @@ export function openTokenMenu(event: MouseEvent, ids: string[]) {
 
   const title = one ? character?.name || one.name : `${tokens.length} tokens`;
   const what = one?.characterId ? 'Remove from map' : 'Delete';
-  items.push(item(what, () => {
+  // Players can't leave the map in the middle of a fight.
+  if (game.dm || !tokens.some(inFight)) items.push(item(what, () => {
     if (!confirm(`${what === 'Delete' ? 'Delete' : 'Remove'} ${title}? This can't be undone.`)) return;
     for (const { id } of tokens) change({ type: 'remove', collection: 'tokens', id });
   }, 'danger'));

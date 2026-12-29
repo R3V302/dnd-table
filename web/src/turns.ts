@@ -3,13 +3,13 @@
 import { $ } from './dom';
 import { game, on, change, canEditToken } from './net';
 import { feetLeft } from './movement';
-import { showToken } from './map';
+import { hasPlan, showToken } from './map';
 import type { TurnEntry } from './types';
 
 const order = $('order');
 const startButton = $<HTMLButtonElement>('start-combat');
 const nextButton = $('next-turn');
-const dashButton = $('dash');
+const dashButton = $<HTMLButtonElement>('dash');
 
 function draw() {
   const { combat } = game;
@@ -35,6 +35,9 @@ function draw() {
   nextButton.hidden = !mine;
   nextButton.textContent = game.dm ? 'Next turn' : 'End my turn';
   dashButton.hidden = !mine || feet === null;
+  // A dash costs your action, so players get one. The DM can give more.
+  dashButton.disabled = !game.dm && !!entry?.dashed;
+  dashButton.textContent = dashButton.disabled ? 'Dashed' : 'Dash';
 
   // Don't rebuild the list while somebody is typing a number in it.
   if (!(document.activeElement instanceof HTMLInputElement && order.contains(document.activeElement))) {
@@ -84,7 +87,10 @@ function drawEntry(entry: TurnEntry) {
 startButton.onclick = () => change({ type: 'startCombat' });
 $('end-combat').onclick = () => change({ type: 'endCombat' });
 // Say whose turn we mean, so a double click can't skip somebody.
-nextButton.onclick = () => change({ type: 'nextTurn', id: game.combat?.turnOf ?? '' });
+nextButton.onclick = () => {
+  if (hasPlan() && !confirm('You haven’t confirmed your move. End your turn without it?')) return;
+  change({ type: 'nextTurn', id: game.combat?.turnOf ?? '' });
+};
 dashButton.onclick = () => change({ type: 'dash', id: game.combat?.turnOf ?? '' });
 
 for (const topic of ['combat', 'tokens', 'characters'] as const) on(topic, draw);

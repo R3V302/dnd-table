@@ -55,6 +55,7 @@
   }
   var waiting = /* @__PURE__ */ new Map();
   var fieldKey = (id, field) => `${id}/${field}`;
+  var version = "";
   var socket = null;
   var login = { code: "", personId: "", name: "" };
   var roomCode = () => login.code;
@@ -98,6 +99,8 @@
         tell("whoAreYou", message);
         break;
       case "welcome": {
+        if (version && version !== message.version) return location.reload();
+        version = message.version;
         const { you, personId, dm, map, tokens, characters, monsters, combat, log } = message;
         Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log });
         login = { ...login, personId, name: "" };
@@ -822,16 +825,18 @@
 
   // web/src/movement.ts
   var FEET = 5;
-  var inFight = (token) => !!game.combat?.order.some((entry) => entry.tokenId === token.id);
-  var isTheirTurn = (token) => game.combat?.turnOf === token.id;
+  var freely = $("move-freely");
+  var movesFreely = () => game.dm && freely.checked;
+  var entryOf = (token) => game.combat?.order.find((entry) => entry.tokenId === token.id);
+  var inFight = (token) => !!entryOf(token);
   function feetLeft(token) {
     const walker = game.characters[token.characterId] ?? game.monsters[token.monsterId];
     if (!walker) return null;
-    if (!game.combat || !isTheirTurn(token)) return walker.speed;
-    return Math.max(0, walker.speed + game.combat.dashed - game.combat.moved);
+    const entry = entryOf(token);
+    return entry ? Math.max(0, walker.speed + entry.dashed - entry.moved) : walker.speed;
   }
-  var canMoveNow = (token) => canEditToken(token) && (game.dm || !inFight(token) || isTheirTurn(token));
-  var moveLimit = (token) => !game.dm && inFight(token) ? feetLeft(token) ?? 0 : Infinity;
+  var moveLimit = (token) => inFight(token) && !movesFreely() ? feetLeft(token) ?? 0 : Infinity;
+  var canMoveNow = (token) => canEditToken(token) && moveLimit(token) > 0 && (game.dm || !inFight(token) || game.combat?.turnOf === token.id);
   function walkableFrom(token) {
     const { cols, rows, floor, image, sight } = game.map;
     const open2 = new Set(floor);
@@ -924,7 +929,7 @@
     }
     const title = one ? character?.name || one.name : `${tokens.length} tokens`;
     const what = one?.characterId ? "Remove from map" : "Delete";
-    items.push(item(what, () => {
+    if (game.dm || !tokens.some(inFight)) items.push(item(what, () => {
       if (!confirm(`${what === "Delete" ? "Delete" : "Remove"} ${title}? This can't be undone.`)) return;
       for (const { id } of tokens) change({ type: "remove", collection: "tokens", id });
     }, "danger"));
@@ -1097,6 +1102,7 @@
   var selection = /* @__PURE__ */ new Set();
   var selected = "";
   var drag = null;
+  var plan = null;
   var justDragged = false;
   var stroke = /* @__PURE__ */ new Set();
   var COLORS = { rock: "#2d6d9e", floor: "#fbfdfe", line: "#b5d3e6", wall: "#123a5a", dark: "#0d2233" };
@@ -1193,6 +1199,7 @@
   function drawTokens() {
     for (const id of selection) if (!game.tokens[id]) selection.delete(id);
     selected = selection.size === 1 ? [...selection][0] : "";
+    checkPlan();
     for (const el of [...layer.children]) if (!game.tokens[el.dataset.id]) el.remove();
     for (const token of Object.values(game.tokens)) {
       let el = layer.querySelector(`[data-id="${token.id}"]`);
@@ -1222,15 +1229,18 @@
       el.style.setProperty("--color", token.color);
       el.style.setProperty("--size", String(token.size));
       el.classList.toggle("turn", game.combat?.turnOf === token.id);
-      const square = `${token.x},${token.y}`;
-      if (drag?.id !== token.id) {
+      const at = placeOf(token);
+      const square = `${at.x},${at.y}`;
+      el.classList.toggle("planned", plan?.id === token.id);
+      if (!drag?.group.includes(token.id)) {
         el.classList.toggle("glide", !!el.dataset.square && el.dataset.square !== square);
         el.dataset.square = square;
-        place(el, token.x * cell, token.y * cell);
+        place(el, at.x * cell, at.y * cell);
       }
     }
     drawTokenBar();
     drawGroupBar();
+    drawPlan();
     drawReach();
     drawDarkHint();
     tell("selection");
@@ -1263,7 +1273,7 @@
     nameInput.closest("label").hidden = !game.dm || !!character?.ownerId;
     sizeInput.closest("label").hidden = !game.dm;
     colorInput.closest("label").hidden = !mine;
-    $("remove-token").hidden = !mine;
+    $("remove-token").hidden = !mine || !game.dm && inFight(token);
     $("open-sheet").hidden = !character && !game.monsters[token.monsterId];
     $("toggle-hidden").textContent = token.hidden ? "Reveal to players" : "Hide from players";
     if (document.activeElement !== nameInput) nameInput.value = token.name;
@@ -1285,7 +1295,48 @@
     drawTokens();
   }
   var isAdding = (event) => game.dm && (event.shiftKey || event.ctrlKey || event.metaKey);
-  var updateToken = (id, fields2) => change({ type: "update", collection: "tokens", id, fields: fields2 });
+  var updateToken = (id, fields2) => change({ type: "update", collection: "tokens", id, fields: fields2, on: movesFreely() });
+  var placeOf = (token) => plan?.id === token.id ? plan : token;
+  var mustPlan = (token) => !game.dm && inFight(token);
+  var hasPlan = () => plan !== null;
+  function checkPlan() {
+    if (!plan) return;
+    const token = game.tokens[plan.id];
+    if (!token || !mustPlan(token) || !canMoveNow(token) || plan.from !== `${token.x},${token.y}` || plan.feet > moveLimit(token)) plan = null;
+  }
+  function moveTo(token, x, y, feet) {
+    if (!mustPlan(token)) {
+      if (x !== token.x || y !== token.y) updateToken(token.id, { x, y });
+    } else if (x === token.x && y === token.y) {
+      plan = null;
+    } else {
+      plan = { id: token.id, from: `${token.x},${token.y}`, x, y, feet };
+    }
+  }
+  function drawPlan() {
+    const token = plan && game.tokens[plan.id];
+    $("plan-bar").hidden = !token;
+    const origin = $("origin");
+    origin.hidden = !token;
+    if (!plan || !token) return;
+    place(origin, token.x * cell, token.y * cell);
+    origin.style.setProperty("--size", String(token.size));
+    const left = (feetLeft(token) ?? 0) - plan.feet;
+    $("plan-text").textContent = `Move ${plan.feet} ft? You\u2019ll have ${left} ft left.`;
+  }
+  function confirmPlan() {
+    if (!plan) return;
+    const { id, x, y } = plan;
+    plan = null;
+    updateToken(id, { x, y });
+    drawTokens();
+  }
+  function cancelPlan() {
+    plan = null;
+    drawTokens();
+  }
+  $("plan-go").onclick = confirmPlan;
+  $("plan-cancel").onclick = cancelPlan;
   var tokenAt = (event) => event.target.closest(".token");
   function squareAt(event) {
     const box = board.getBoundingClientRect();
@@ -1298,18 +1349,21 @@
     const el = tokenAt(event);
     if (!el || tool !== "move" || event.button !== 0 || isAdding(event)) return;
     const token = game.tokens[el.dataset.id];
-    if (!canMoveNow(token)) return;
+    const group = game.dm && selection.size > 1 && selection.has(token.id) ? [...selection] : [token.id];
+    if (group.length === 1 && !canMoveNow(token)) return;
+    const at = placeOf(token);
     justDragged = false;
     drag = {
       id: token.id,
       el,
       pointer: event.pointerId,
-      grabX: event.clientX - token.x * cell,
-      grabY: event.clientY - token.y * cell,
-      x: token.x,
-      y: token.y,
+      grabX: event.clientX - at.x * cell,
+      grabY: event.clientY - at.y * cell,
+      x: at.x,
+      y: at.y,
       allowed: true,
-      walkable: walkableFrom(token)
+      walkable: walkableFrom(token),
+      group
     };
     el.setPointerCapture(event.pointerId);
     if (!selection.has(token.id)) selectOnly([token.id]);
@@ -1323,11 +1377,24 @@
     }
     const left = event.clientX - drag.grabX;
     const top = event.clientY - drag.grabY;
-    place(drag.el, left, top);
+    for (const id of drag.group) {
+      const other = game.tokens[id];
+      const el = layer.querySelector(`[data-id="${id}"]`);
+      if (!other || !el) continue;
+      el.classList.remove("glide");
+      place(el, left + (other.x - token.x) * cell, top + (other.y - token.y) * cell);
+    }
     justDragged = true;
     const x = Math.max(0, Math.min(game.map.cols - token.size, Math.round(left / cell)));
     const y = Math.max(0, Math.min(game.map.rows - token.size, Math.round(top / cell)));
-    const feet = game.dm ? FEET * Math.max(Math.abs(x - token.x), Math.abs(y - token.y)) : drag.walkable.get(`${x},${y}`);
+    const straight = FEET * Math.max(Math.abs(x - token.x), Math.abs(y - token.y));
+    if (drag.group.length > 1) {
+      Object.assign(drag, { x, y, allowed: true });
+      drag.el.dataset.feet = `${drag.group.length} tokens, ${straight} ft`;
+      return;
+    }
+    const walks = !game.dm || inFight(token) && !movesFreely();
+    const feet = walks ? drag.walkable.get(`${x},${y}`) : straight;
     const limit2 = moveLimit(token);
     Object.assign(drag, { x, y, allowed: feet !== void 0 && feet <= limit2 });
     drag.el.classList.toggle("blocked", !drag.allowed);
@@ -1337,16 +1404,25 @@
   });
   function endDrag(event) {
     if (!drag || event.pointerId !== drag.pointer) return;
-    const { id, el, x, y, allowed } = drag;
+    const { id, el, x, y, allowed, walkable, group } = drag;
     const token = game.tokens[id];
     delete el.dataset.feet;
     el.classList.remove("blocked");
     delete el.dataset.square;
     drag = null;
-    if (token && allowed && event.type === "pointerup" && (x !== token.x || y !== token.y)) {
-      updateToken(id, { x, y });
+    if (token && justDragged && allowed && event.type === "pointerup") {
+      if (group.length > 1) moveGroup(group, x - token.x, y - token.y);
+      else moveTo(token, x, y, walkable.get(`${x},${y}`) ?? 0);
     }
     drawTokens();
+  }
+  function moveGroup(ids, x, y) {
+    if (!x && !y) return;
+    change({ type: "moveGroup", ids, x, y, on: movesFreely() });
+    for (const id of ids) {
+      const token = game.tokens[id];
+      if (token) Object.assign(token, { x: token.x + x, y: token.y + y });
+    }
   }
   layer.addEventListener("pointerup", endDrag);
   layer.addEventListener("pointercancel", endDrag);
@@ -1379,14 +1455,24 @@
     ArrowDown: [0, 1]
   };
   layer.addEventListener("keydown", (event) => {
+    if (plan && (event.key === "Enter" || event.key === "Escape")) {
+      event.preventDefault();
+      if (event.key === "Enter") confirmPlan();
+      else cancelPlan();
+      return;
+    }
     const token = game.tokens[tokenAt(event)?.dataset.id ?? ""];
     const step = STEPS[event.key];
     if (!token || !step || !canMoveNow(token)) return;
     event.preventDefault();
-    const x = Math.max(0, token.x + step[0]);
-    const y = Math.max(0, token.y + step[1]);
-    if (!game.dm && (walkableFrom(token).get(`${x},${y}`) ?? Infinity) > moveLimit(token)) return;
-    updateToken(token.id, { x, y });
+    const at = placeOf(token);
+    const x = Math.max(0, at.x + step[0]);
+    const y = Math.max(0, at.y + step[1]);
+    const walks = !game.dm || inFight(token) && !movesFreely();
+    const feet = walks ? walkableFrom(token).get(`${x},${y}`) ?? Infinity : FEET;
+    if (feet > moveLimit(token) || feet === Infinity) return;
+    moveTo(token, x, y, feet);
+    drawTokens();
   });
   var digging = false;
   board.addEventListener("pointerdown", (event) => {
@@ -1431,7 +1517,8 @@
     canBoxSelect: isAdding,
     onEmptyClick: () => selectOnly([]),
     onBox(left, top, right, bottom) {
-      for (const { id, x, y, size } of Object.values(game.tokens)) {
+      for (const { id, x, y, size, characterId } of Object.values(game.tokens)) {
+        if (game.characters[characterId]?.ownerId) continue;
         if (x < right && x + size > left && y < bottom && y + size > top) selection.add(id);
       }
       drawTokens();
@@ -1543,6 +1630,7 @@
   on("characters", drawTokens);
   on("monsters", drawTokens);
   on("combat", drawTokens);
+  $("move-freely").onchange = drawTokens;
 
   // web/src/turns.ts
   var order = $("order");
@@ -1570,6 +1658,8 @@
     nextButton.hidden = !mine;
     nextButton.textContent = game.dm ? "Next turn" : "End my turn";
     dashButton.hidden = !mine || feet === null;
+    dashButton.disabled = !game.dm && !!entry?.dashed;
+    dashButton.textContent = dashButton.disabled ? "Dashed" : "Dash";
     if (!(document.activeElement instanceof HTMLInputElement && order.contains(document.activeElement))) {
       order.replaceChildren(...combat.order.map(drawEntry));
     }
@@ -1611,7 +1701,10 @@
   }
   startButton.onclick = () => change({ type: "startCombat" });
   $("end-combat").onclick = () => change({ type: "endCombat" });
-  nextButton.onclick = () => change({ type: "nextTurn", id: game.combat?.turnOf ?? "" });
+  nextButton.onclick = () => {
+    if (hasPlan() && !confirm("You haven\u2019t confirmed your move. End your turn without it?")) return;
+    change({ type: "nextTurn", id: game.combat?.turnOf ?? "" });
+  };
   dashButton.onclick = () => change({ type: "dash", id: game.combat?.turnOf ?? "" });
   for (const topic of ["combat", "tokens", "characters"]) on(topic, draw4);
 

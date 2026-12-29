@@ -44,6 +44,7 @@ export function tell(topic: Topic, message?: ServerMessage) {
 const waiting = new Map<string, number>();
 const fieldKey = (id: string, field: string) => `${id}/${field}`;
 
+let version = '';
 let socket: WebSocket | null = null;
 let login = { code: '', personId: '', name: '' };
 
@@ -96,6 +97,9 @@ function receive(message: ServerMessage) {
       tell('whoAreYou', message);
       break;
     case 'welcome': {
+      // The server was updated while this page was open, so get the new page.
+      if (version && version !== message.version) return location.reload();
+      version = message.version;
       const { you, personId, dm, map, tokens, characters, monsters, combat, log } = message;
       Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log });
       login = { ...login, personId, name: '' }; // so reconnecting is automatic

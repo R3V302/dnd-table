@@ -98,8 +98,8 @@ func TestWalkingTakesFeetFromYourTurn(t *testing.T) {
 	move := func(fields string) { table.handle(update("tokens", "sam-token", fields), sam) }
 
 	move(`{"x":4}`) // 20 feet
-	if hero.X != 4 || table.room.Combat.Moved != 20 {
-		t.Fatalf("at %d after %d feet, want 4 after 20", hero.X, table.room.Combat.Moved)
+	if hero.X != 4 || table.turnEntry("sam-token").Moved != 20 {
+		t.Fatalf("at %d after %d feet, want 4 after 20", hero.X, table.turnEntry("sam-token").Moved)
 	}
 	move(`{"x":7}`) // 15 more is too far
 	if hero.X != 4 {
@@ -112,7 +112,7 @@ func TestWalkingTakesFeetFromYourTurn(t *testing.T) {
 	}
 	table.handle(Message{Type: "nextTurn", ID: "sam-token"}, sam)
 	table.handle(Message{Type: "nextTurn", ID: "sam-token"}, sam) // a double click
-	if table.room.Combat.TurnOf != "goblin" || table.room.Combat.Moved != 0 {
+	if table.room.Combat.TurnOf != "goblin" {
 		t.Errorf("after sam's turn: %+v", table.room.Combat)
 	}
 	move(`{"x":6}`)

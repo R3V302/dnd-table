@@ -23,7 +23,9 @@ To try both at once, open the second one in a private window. Your game is saved
 | --- | --- |
 | Move the view | Drag an empty part of the map. With the middle mouse button it works anywhere, also while digging. |
 | Zoom | Scroll, pinch on a trackpad, or press + and - |
-| Select several tokens (DM) | Shift-click them, or hold Shift and drag a box around them |
+| Select several monsters (DM) | Hold Shift and drag a box around them. Players inside the box are left out. |
+| Add one more, also a player (DM) | Shift-click it |
+| Move them together (DM) | Drag any of the selected tokens |
 | Clear the selection | Click an empty part of the map |
 
 ## Dice
@@ -59,9 +61,16 @@ The Party tab shows everybody's hit points, armour class, status and spell slots
 
 ## Turns and movement
 
-"Start combat" rolls initiative for every token on the map. Change a number if you rolled real dice. Players can then move only on their own turn, and only as far as their speed. Dash adds their speed once more. The DM can always move anything.
+"Start combat" rolls initiative for every token on the map. Change a number if you rolled real dice. Click a character to see in yellow where it can still walk.
 
-Click a character to see where it can walk. Outside combat, players can move freely, but not through rock.
+In a fight, everybody has their speed to spend each round, and then they're done:
+
+- **Players** move on their own turn. They drag their token to plan a move, and press "Move here" to make it. Until then nothing is spent, and they see nothing new. They can split their movement over several moves.
+- **The DM** has the same limits for monsters, but can move them on any turn. Tick "Move freely" to push or teleport somebody, which costs no movement.
+- **Dash** adds the speed once more. Players can do it once a round, and the DM can give more on their turn.
+- **A group** that you drag goes as far as each monster can, and nobody ends up on top of somebody else.
+
+Outside a fight, players can move freely, but not through rock.
 
 ## Work on it
 
