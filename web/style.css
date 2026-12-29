@@ -285,7 +285,7 @@ body:not([data-side="dice"]) #side-dice, body:not([data-side="watch"]) #side-wat
 #library-done:empty, #library-note:empty { display: none; }
 #library-done { font-weight: 700; }
 #side-monsters .row { align-items: end; }
-#people summary { display: inline-block; }
+#people summary { display: block; width: max-content; }
 #people[open] summary { background: var(--deep); color: var(--paper); margin-bottom: 10px; }
 #side-monsters .check { min-height: 38px; }
 
