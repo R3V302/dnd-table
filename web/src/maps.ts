@@ -117,7 +117,7 @@ $('copy-code').onclick = async () => {
   }
 };
 $('new-code').onclick = () => {
-  if (confirm('Make a new player code? Everybody has to type the new one next time they join.')) {
+  if (confirm('Make a new player code? New players need the new one. Everybody who has played before stays logged in on their own device. To get rid of somebody, use Remove in the Party tab.')) {
     change({ type: 'newCode' });
   }
 };

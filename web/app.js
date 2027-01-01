@@ -71,14 +71,17 @@
   var fieldKey = (id, field2) => `${id}/${field2}`;
   var version = "";
   var socket = null;
-  var login = { code: "", personId: "", name: "" };
-  var roomCode = () => login.code;
-  function join(code, personId) {
-    login = { code, personId, name: "" };
+  var login = { code: "", personId: "", name: "", pin: "", key: "" };
+  var forPictures = "";
+  var pictureKey = () => forPictures;
+  var refusal = "";
+  var seatOf = () => ({ code: login.code, personId: login.personId, key: login.key });
+  function join(code, personId, key) {
+    login = { code, personId, name: "", pin: "", key };
     connect();
   }
   function sayWho(who3) {
-    login = { ...login, personId: "", name: "", ...who3 };
+    login = { ...login, personId: "", name: "", key: "", ...who3 };
     sendLogin();
   }
   function sendLogin() {
@@ -91,7 +94,10 @@
     ws.onopen = sendLogin;
     ws.onmessage = (event) => receive(JSON.parse(event.data));
     ws.onclose = (event) => {
-      if (event.code === 4001) return tell("refused");
+      if (event.code === 4001) {
+        refusal = event.reason;
+        return tell("refused");
+      }
       tell("offline");
       setTimeout(connect, 2e3);
     };
@@ -117,7 +123,8 @@
         version = message.version;
         const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo, casts, progress, watch } = message;
         Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo, casts, progress, watch });
-        login = { ...login, personId, name: "" };
+        login = { ...login, personId, name: "", pin: "", key: message.key };
+        forPictures = message.pictureKey;
         waiting.clear();
         tell("online");
         for (const topic of ["map", "characters", "monsters", "tokens", "combat", "log", "maps", "undo", "code", "casts", "progress", "watch"]) tell(topic, message);
@@ -455,7 +462,7 @@
     if (realBox.checked) return askRealDice(dice, name, token);
     send(dice, name, token, null);
   }
-  function send(dice, name, token, shown2) {
+  function send(dice, name, token, shown3) {
     change({
       type: "roll",
       dice,
@@ -463,8 +470,8 @@
       id: token,
       mode,
       on: game.dm && secretBox.checked,
-      real: shown2 !== null,
-      value: shown2 ?? 0
+      real: shown3 !== null,
+      value: shown3 ?? 0
     });
     if (/^1?d20([+-]\d+)?$/i.test(dice)) setMode("");
   }
@@ -500,8 +507,8 @@
   };
   var usesRealDice = () => realBox.checked;
   async function askRealDice(dice, name, token) {
-    const shown2 = await amountOnRealDice(dice, name);
-    if (shown2 !== null) send(dice, name, token, shown2);
+    const shown3 = await amountOnRealDice(dice, name);
+    if (shown3 !== null) send(dice, name, token, shown3);
   }
   function amountOnRealDice(dice, name) {
     const onlyDice = dice.replace(/([+-])\d+(?!\d*d)/gi, "");
@@ -930,9 +937,9 @@
     if (casting.dice.includes("d") && usesRealDice() && rays <= 1 && !(spell?.attack && casting.targets.length > 1)) {
       let dice = casting.dice;
       if (spell?.attack) {
-        const shown2 = await amountOnRealDice("1d20", `${casting.name}, to hit`);
-        if (shown2 === null) return;
-        hit = shown2;
+        const shown3 = await amountOnRealDice("1d20", `${casting.name}, to hit`);
+        if (shown3 === null) return;
+        hit = shown3;
         if (hit === 20) dice = times(dice, 2, false);
       }
       value = await amountOnRealDice(dice, casting.name);
@@ -1001,10 +1008,10 @@
     if (!known?.ability) return "";
     const mine = knownSpells(c);
     const cantrips = mine.filter((spell) => !spell.level).length;
-    const parts = [];
-    if (known.cantrips[c.level - 1]) parts.push(`${cantrips} of ${known.cantrips[c.level - 1]} cantrips`);
-    parts.push(`${mine.length - cantrips} of ${known.prepared[c.level - 1]} other spells`);
-    return `${parts.join(", ")} for a level ${c.level} ${known.name}.`;
+    const parts2 = [];
+    if (known.cantrips[c.level - 1]) parts2.push(`${cantrips} of ${known.cantrips[c.level - 1]} cantrips`);
+    parts2.push(`${mine.length - cantrips} of ${known.prepared[c.level - 1]} other spells`);
+    return `${parts2.join(", ")} for a level ${c.level} ${known.name}.`;
   }
   function drawKnown(box, c) {
     refillWhenNew(box, [c.id, c.known, c.className, c.level, spells.length, game.dm], () => {
@@ -2386,10 +2393,10 @@
     }
     $("zoom-in").onclick = () => zoomButton(1.25);
     $("zoom-out").onclick = () => zoomButton(0.8);
-    let shown2 = "";
+    let shown3 = "";
     function showWholeMap(id, cols, rows2) {
-      if (shown2 === id || !scroller.clientWidth) return false;
-      shown2 = id;
+      if (shown3 === id || !scroller.clientWidth) return false;
+      shown3 = id;
       const fits = Math.min((scroller.clientWidth - 40) / cols, (scroller.clientHeight - 40) / rows2);
       exact = Math.floor(Math.max(26, Math.min(48, fits)));
       rules.setCell(exact);
@@ -2405,6 +2412,104 @@
       scroller.scrollTop += map.top + (y + 0.5) * cell2 - (view2.top + view2.height / 2);
     }
     return { showWholeMap, centreOn };
+  }
+
+  // web/src/picture.ts
+  var whole = $("map-image");
+  var parts = $("map-squares");
+  var AT_ONCE = 400;
+  var PER_ROW = 20;
+  var shown2 = "";
+  var busy = false;
+  var sheet3 = "";
+  var have2 = /* @__PURE__ */ new Set();
+  var ask2 = (path, more = {}) => fetch(path, { ...more, headers: { "X-Picture-Key": pictureKey() } });
+  function showPicture() {
+    const { image, vision, cols, rows: rows2 } = game.map;
+    const all2 = game.dm || !vision;
+    whole.hidden = !image || !all2;
+    parts.hidden = !image || all2;
+    if (!image) return;
+    if (all2) void getWhole(image.id);
+    else void getSquares(image.id, `${image.id} ${cols} ${rows2}`);
+  }
+  async function getWhole(id) {
+    if (shown2 === id) return;
+    shown2 = id;
+    whole.removeAttribute("src");
+    try {
+      const answer2 = await ask2(`/map-image/${id}`);
+      if (!answer2.ok) throw new Error();
+      const address = URL.createObjectURL(await answer2.blob());
+      if (shown2 !== id) return URL.revokeObjectURL(address);
+      whole.onload = whole.onerror = () => URL.revokeObjectURL(address);
+      whole.src = address;
+    } catch {
+      if (shown2 === id) shown2 = "";
+    }
+  }
+  async function getSquares(id, now) {
+    if (sheet3 !== now) {
+      sheet3 = now;
+      have2.clear();
+      parts.width = parts.height = 1;
+    }
+    if (busy) return;
+    const { cols, rows: rows2, sight } = game.map;
+    const cells = [];
+    for (let y = 0; y < rows2 && cells.length < AT_ONCE; y++) {
+      for (let x = 0; x < cols && cells.length < AT_ONCE; x++) {
+        if (sight && sight[y][x] !== "0" && !have2.has(`${x},${y}`)) cells.push(`${x},${y}`);
+      }
+    }
+    if (!cells.length) return;
+    busy = true;
+    let worked = false;
+    try {
+      const answer2 = await ask2(`/map-squares/${id}`, { method: "POST", body: JSON.stringify({ cells }) });
+      if (!answer2.ok) throw new Error();
+      const picture = await createImageBitmap(await answer2.blob());
+      if (sheet3 === now) {
+        put(picture, cells, cols, rows2, Number(answer2.headers.get("X-Picture-Width")), Number(answer2.headers.get("X-Picture-Height")));
+        for (const cell2 of cells) have2.add(cell2);
+      }
+      worked = true;
+    } catch {
+    }
+    busy = false;
+    if (worked || sheet3 !== now) showPicture();
+  }
+  function put(picture, cells, cols, rows2, width, height) {
+    if (parts.width !== width || parts.height !== height) {
+      parts.width = width;
+      parts.height = height;
+    }
+    const pen = parts.getContext("2d");
+    const round = (n) => Math.ceil(n / 16) * 16;
+    const placeW = round(Math.floor(width / cols) + 1);
+    const placeH = round(Math.floor(height / rows2) + 1);
+    cells.forEach((cell2, i) => {
+      const [x, y] = cell2.split(",").map(Number);
+      const left2 = Math.floor(x * width / cols);
+      const top = Math.floor(y * height / rows2);
+      const wide = Math.floor((x + 1) * width / cols) - left2;
+      const tall = Math.floor((y + 1) * height / rows2) - top;
+      if (wide > 0 && tall > 0) {
+        pen.drawImage(picture, i % PER_ROW * placeW, Math.floor(i / PER_ROW) * placeH, wide, tall, left2, top, wide, tall);
+      }
+    });
+  }
+  async function prepare(file) {
+    const picture = await createImageBitmap(file);
+    const scale = Math.min(1, 6e3 / Math.max(picture.width, picture.height), Math.sqrt(16e6 / (picture.width * picture.height)));
+    const canvas2 = document.createElement("canvas");
+    canvas2.width = Math.max(1, Math.floor(picture.width * scale));
+    canvas2.height = Math.max(1, Math.floor(picture.height * scale));
+    const pen = canvas2.getContext("2d");
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, 0, canvas2.width, canvas2.height);
+    pen.drawImage(picture, 0, 0, canvas2.width, canvas2.height);
+    return new Promise((resolve, reject) => canvas2.toBlob((blob) => blob ? resolve(blob) : reject(new Error()), "image/jpeg", 0.95));
   }
 
   // web/src/looks.ts
@@ -2722,11 +2827,8 @@
     canvas.width = cols * cell;
     canvas.height = rows2 * cell;
     const pen = canvas.getContext("2d");
-    const picture = $("map-image");
-    picture.hidden = !image;
+    showPicture();
     if (image) {
-      const src = `/map-image/${image.id}`;
-      if (picture.getAttribute("src") !== src) picture.src = src;
       pen.strokeStyle = "rgba(18, 58, 90, .35)";
       for (let x = 0; x <= cols; x++) line(pen, x, 0, x, rows2);
       for (let y = 0; y <= rows2; y++) line(pen, 0, y, cols, y);
@@ -3239,12 +3341,12 @@
     if (!file) return;
     $("image-error").textContent = "";
     try {
-      if (file.size > 15 * 1024 * 1024) throw new Error("That picture is over 15 MB. Try a smaller one.");
-      const { width, height } = await createImageBitmap(file);
+      const picture = await prepare(file);
+      const { width, height } = await createImageBitmap(picture);
       const answer2 = await fetch("/map-image", {
         method: "POST",
-        headers: { "X-Room-Code": roomCode(), "X-Map-ID": game.map.id },
-        body: file
+        headers: { "X-Room-Code": seatOf().code, "X-Map-ID": game.map.id },
+        body: picture
       });
       if (!answer2.ok) throw new Error(await answer2.text());
       const { cols } = game.map;
@@ -3482,7 +3584,7 @@ Code: ${game.code}`;
     }
   };
   $("new-code").onclick = () => {
-    if (confirm("Make a new player code? Everybody has to type the new one next time they join.")) {
+    if (confirm("Make a new player code? New players need the new one. Everybody who has played before stays logged in on their own device. To get rid of somebody, use Remove in the Party tab.")) {
       change({ type: "newCode" });
     }
   };
@@ -3571,11 +3673,43 @@ Code: ${game.code}`;
     }
   });
 
+  // web/src/people-admin.ts
+  function draw13() {
+    if (!game.dm) return;
+    $("no-people").hidden = game.people.length > 0;
+    refill($("people-list"), game.people.map(({ id, name, hasPin }) => {
+      const notes = [game.online.includes(name) && "here now", !hasPin && "no PIN yet"].filter(Boolean).join(", ");
+      const row2 = make("li", {}, make("span", { className: "mob-name" }, name, make("small", {}, notes)));
+      if (hasPin) {
+        const reset = make("button", { textContent: "Take off PIN", onclick: () => {
+          if (confirm(`Take off ${name}\u2019s PIN? They are logged out everywhere, and choose a new one when they join. Ask them to do that right away, because until then anybody with the player code can.`)) {
+            change({ type: "resetPIN", id });
+          }
+        } });
+        reset.dataset.key = `pin ${id}`;
+        reset.setAttribute("aria-label", `Take off the PIN of ${name}`);
+        row2.append(reset);
+      }
+      const remove = make("button", { textContent: "Remove", onclick: () => {
+        if (confirm(`Remove ${name} from the table? You keep their characters. This also makes a new player code. Everybody else stays logged in.`)) {
+          change({ type: "removePerson", id });
+        }
+      } });
+      remove.dataset.key = `remove ${id}`;
+      remove.setAttribute("aria-label", `Remove ${name}`);
+      row2.append(remove);
+      return row2;
+    }));
+  }
+  on("players", draw13);
+  on("online", draw13);
+
   // web/src/main.ts
   var codeForm = $("join-form");
   var codeInput = $("code");
   var whoForm = $("who-form");
   var newName2 = $("new-name");
+  var pin = $("pin");
   function remember(values) {
     try {
       if (values) localStorage.setItem("seat", JSON.stringify(values));
@@ -3593,31 +3727,58 @@ Code: ${game.code}`;
   codeForm.addEventListener("submit", (event) => {
     event.preventDefault();
     $("join-error").textContent = "";
-    join(codeInput.value.trim().toLowerCase(), remembered()?.personId ?? "");
+    join(codeInput.value.trim().toLowerCase(), remembered()?.personId ?? "", remembered()?.key ?? "");
   });
   on("refused", () => {
     showOnly("join");
     codeForm.hidden = false;
     whoForm.hidden = true;
-    $("join-error").textContent = "That code doesn\u2019t match. Check it with your DM.";
+    $("join-error").textContent = refusal || "That code doesn\u2019t match. Check it with your DM.";
   });
+  var me = null;
+  function drawWho() {
+    $("known-people").hidden = me !== null || $("people").childElementCount === 0;
+    $("name-label").hidden = me !== null;
+    newName2.required = me === null;
+    $("who-title").textContent = me ? me.name : "Who are you?";
+    $("pin-text").textContent = me?.hasPin ? "Your PIN" : "Choose a PIN, at least 4 characters";
+    $("pin-help").hidden = !!me?.hasPin;
+    pin.autocomplete = me?.hasPin ? "current-password" : "new-password";
+    $("who-go").textContent = me ? "Join the table" : "Join as a new player";
+    $("who-back").hidden = me === null;
+  }
   on("whoAreYou", (message) => {
     if (message?.type !== "whoAreYou") return;
     showOnly("join");
     codeForm.hidden = true;
     whoForm.hidden = false;
-    $("known-people").hidden = message.people.length === 0;
+    const typed = newName2.value.trim().toLowerCase();
+    const before = me?.id ?? remembered()?.personId;
+    me = message.people.find((person) => person.id === before) ?? (message.problem && typed ? message.people.find((person) => person.name.toLowerCase() === typed) : void 0) ?? null;
     $("people").replaceChildren(...message.people.map((person) => {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = person.name;
-      button.onclick = () => sayWho({ personId: person.id });
+      button.onclick = () => {
+        me = person;
+        $("who-error").textContent = "";
+        drawWho();
+        pin.focus();
+      };
       return button;
     }));
+    $("who-error").textContent = message.problem;
+    pin.value = "";
+    drawWho();
   });
+  $("who-back").onclick = () => {
+    me = null;
+    $("who-error").textContent = "";
+    drawWho();
+  };
   whoForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (newName2.value.trim()) sayWho({ name: newName2.value.trim() });
+    sayWho(me ? { personId: me.id, pin: pin.value } : { name: newName2.value.trim(), pin: pin.value });
   });
   function showOnly(part) {
     $("join").hidden = part !== "join";
@@ -3627,7 +3788,8 @@ Code: ${game.code}`;
     document.body.dataset.role = game.dm ? "dm" : "player";
     showOnly("table");
     $("status").textContent = "";
-    remember({ code: roomCode(), personId: game.personId });
+    remember(seatOf());
+    pin.value = "";
   });
   on("offline", () => {
     const message = "Connection lost. Trying again\u2026";
@@ -3635,8 +3797,8 @@ Code: ${game.code}`;
     if (!$("join").hidden) $("join-error").textContent = message;
   });
   on("players", () => {
-    const me = game.dm ? "DM" : game.people.find((person) => person.id === game.personId)?.name;
-    $("players").textContent = `At the table: ${game.online.map((name) => name === me ? `${name} (you)` : name).join(", ")}`;
+    const me2 = game.dm ? "DM" : game.people.find((person) => person.id === game.personId)?.name;
+    $("players").textContent = `At the table: ${game.online.map((name) => name === me2 ? `${name} (you)` : name).join(", ")}`;
   });
   $("leave").onclick = () => {
     remember(null);
@@ -3648,5 +3810,5 @@ Code: ${game.code}`;
     };
   }
   var seat = remembered();
-  if (seat?.code) join(seat.code, seat.personId);
+  if (seat?.code) join(seat.code, seat.personId, seat.key ?? "");
 })();

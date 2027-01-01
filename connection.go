@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -32,6 +33,19 @@ type Player struct {
 	last     map[string]string // the latest map and turns it was sent
 	conn     *websocket.Conn
 	outbox   chan []byte
+
+	key        string        // sent once, so this browser can stay logged in
+	pictureKey string        // to ask for the map picture, see picture.go
+	asking     sync.Mutex    // for a picture
+	took       time.Duration // how long their last message kept us busy
+	gone       bool          // the DM removed them
+}
+
+// drop ends a connection. The browser tries again by itself.
+func (p *Player) drop() {
+	if p.conn != nil {
+		p.conn.Close()
+	}
 }
 
 // sendIfNew sends a map or combat message, unless it's the same as last time.
@@ -55,55 +69,75 @@ func (p *Player) sendObject(message any) {
 	select {
 	case p.outbox <- data:
 	default:
-		p.conn.Close()
+		p.drop()
 	}
 }
 
 var upgrader = websocket.Upgrader{}
 
 func (t *Table) serveSocket(w http.ResponseWriter, r *http.Request) {
+	address := addressOf(r)
+	if !t.guard.connect(address) {
+		http.Error(w, "Too many connections.", http.StatusTooManyRequests)
+		return
+	}
+	defer t.guard.disconnect(address)
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return // Upgrade has already answered the browser
 	}
 	defer conn.Close()
 
-	conn.SetReadLimit(256 * 1024)
+	// The first message must be a "join", and a small one.
+	conn.SetReadLimit(4 * 1024)
+	conn.SetReadDeadline(time.Now().Add(15 * time.Second))
+	var hello Message
+	if conn.ReadJSON(&hello) != nil || hello.Type != "join" {
+		return
+	}
+	dm, known, problem := t.letIn(hello, address)
+	if problem != "" {
+		time.Sleep(700 * time.Millisecond) // slows down guessing
+		conn.WriteControl(websocket.CloseMessage,
+			websocket.FormatCloseMessage(4001, problem), time.Now().Add(time.Second))
+		return
+	}
 	conn.SetReadDeadline(time.Now().Add(waitMax))
 	conn.SetPongHandler(func(string) error {
 		return conn.SetReadDeadline(time.Now().Add(waitMax))
 	})
 
-	// The first message must be a "join" with one of the two codes.
-	var hello Message
-	if conn.ReadJSON(&hello) != nil || hello.Type != "join" {
-		return
-	}
-	dm := t.isDMCode(hello.Code)
-	if !dm && !t.isPlayerCode(hello.Code) {
-		time.Sleep(700 * time.Millisecond) // slows down guessing
-		conn.WriteControl(websocket.CloseMessage,
-			websocket.FormatCloseMessage(4001, "Wrong room code"), time.Now().Add(time.Second))
-		return
-	}
-
 	player := &Player{
 		id: newID(), name: "DM", dm: dm, knows: map[string]bool{}, last: map[string]string{},
-		conn: conn, outbox: make(chan []byte, 256),
+		conn: conn, outbox: make(chan []byte, 256), pictureKey: newID(),
 	}
 	go player.write()
 	defer close(player.outbox) // runs last, when nobody can send to it any more
 
 	// Ask players who they are, until we know.
-	for !dm && !t.recognise(player, hello) {
-		player.sendObject(object{"type": "whoAreYou", "people": t.peopleList()})
+	if known {
+		known = t.sitAgain(player, hello)
+	}
+	for tries := 0; !dm && !known; tries++ {
+		problem := t.sit(player, hello)
+		if problem == "" {
+			break
+		}
+		if tries > 50 {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+		player.sendObject(object{"type": "whoAreYou", "people": t.peopleList(), "problem": strings.TrimSpace(problem)})
+		hello = Message{}
 		if conn.ReadJSON(&hello) != nil {
 			return
 		}
 	}
-	t.sitDown(player)
+	conn.SetReadLimit(256 * 1024)
 	defer t.leave(player)
+	t.sitDown(player)
 
+	var speed pace
 	for {
 		_, data, err := conn.ReadMessage()
 		if err != nil {
@@ -112,6 +146,9 @@ func (t *Table) serveSocket(w http.ResponseWriter, r *http.Request) {
 		var m Message
 		if json.Unmarshal(data, &m) == nil {
 			t.handle(m, player)
+			if !player.dm {
+				speed.wait(m.Type, player.took)
+			}
 		}
 	}
 }
@@ -173,29 +210,34 @@ func (t *Table) undoFor(p *Player) string {
 
 func (t *Table) isDMCode(code string) bool { return sameCode(code, t.room.DMCode) }
 
-// recognise works out which Person a player is, and remembers new ones.
-func (t *Table) recognise(p *Player, m Message) bool {
+// letIn checks the code, or the key of a browser that is logged in already. It
+// says what is wrong, if anything.
+func (t *Table) letIn(m Message, address string) (dm, known bool, problem string) {
+	if t.hasKey(m.PersonID, m.Key) {
+		return false, true, "" // also with an old code, so a new one doesn't bother them
+	}
+	if !t.guard.mayGuess(address) {
+		return false, false, "Too many wrong codes. Wait a minute, and try again."
+	}
+	if t.isDMCode(m.Code) {
+		return true, false, ""
+	}
+	if t.isPlayerCode(m.Code) {
+		return false, false, ""
+	}
+	t.guard.wrongCode(address)
+	return false, false, "That code doesn’t match. Check it with your DM."
+}
+
+// sitAgain is for a browser with a key.
+func (t *Table) sitAgain(p *Player, m Message) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-
-	person, found := t.room.People[m.PersonID]
-	if name := shorten(strings.TrimSpace(m.Name), 30); !found && name != "" {
-		// Typing a name we already know makes you that person.
-		for _, other := range t.room.People {
-			if strings.EqualFold(other.Name, name) {
-				person, found = other, true
-			}
-		}
-		if !found && len(t.room.People) < maxPeople {
-			person, found = &Person{ID: newID(), Name: name}, true
-			t.room.People[person.ID] = person
-			t.changed = true
-		}
-	}
-	if !found {
+	person := t.room.People[m.PersonID]
+	if person == nil {
 		return false
 	}
-	p.personID, p.name = person.ID, person.Name
+	p.personID, p.name, p.key = person.ID, person.Name, m.Key
 	return true
 }
 
@@ -246,6 +288,7 @@ func (t *Table) welcome(p *Player) {
 	}
 	p.sendObject(object{
 		"type": "welcome", "version": version, "you": p.id, "personId": p.personID, "dm": p.dm,
+		"key": p.key, "pictureKey": p.pictureKey,
 		"map": t.mapFor(p), "tokens": tokens, "characters": characters, "monsters": monsters,
 		"combat": t.combatFor(p), "log": t.logFor(p),
 		"maps": t.mapsFor(p)["maps"], "live": t.room.Live,
@@ -270,19 +313,4 @@ func (t *Table) sendPlayers() {
 		}
 	}
 	t.broadcast(object{"type": "players", "online": online, "people": t.sortedPeople()})
-}
-
-func (t *Table) peopleList() []*Person {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.sortedPeople()
-}
-
-func (t *Table) sortedPeople() []*Person {
-	list := []*Person{}
-	for _, person := range t.room.People {
-		list = append(list, person)
-	}
-	slices.SortFunc(list, func(a, b *Person) int { return strings.Compare(a.Name, b.Name) })
-	return list
 }

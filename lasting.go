@@ -72,6 +72,8 @@ func (t *Table) leaveArea(c Casting, caster *Token, cells []step) {
 	t.scene.Map.Things = append(slices.Clone(t.scene.Map.Things), area)
 }
 
+const maxAreasEach = 10 // for one player
+
 func (t *Table) areas() []Thing {
 	return slices.DeleteFunc(slices.Clone(t.scene.Map.Things), func(thing Thing) bool {
 		return thing.Kind != "area" || thing.Effect == nil

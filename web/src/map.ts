@@ -2,7 +2,7 @@
 
 import { $ } from './dom';
 import type { Token } from './types';
-import { game, on, change, tell, roomCode, canEditToken } from './net';
+import { game, on, change, tell, seatOf, canEditToken } from './net';
 import { openCharacter } from './sheet';
 import { openMonster } from './monsters';
 import { openMapMenu, openTokenMenu } from './menu';
@@ -12,6 +12,7 @@ import { aimAt, isAiming } from './spells';
 import { marks, openConditions } from './conditions';
 import { areaAt, areaText, clickThing, thingAt } from './things';
 import { toast } from './toast';
+import { prepare, showPicture } from './picture';
 import { chosenLook, drawGround, showLooks } from './looks';
 import { FEET, canMoveNow, feetLeft, inFight, moveLimit, movesFreely, walkableFrom } from './movement';
 
@@ -71,11 +72,8 @@ function drawMap() {
   canvas.height = rows * cell;
   const pen = canvas.getContext('2d')!;
 
-  const picture = $<HTMLImageElement>('map-image');
-  picture.hidden = !image;
+  showPicture();
   if (image) {
-    const src = `/map-image/${image.id}`;
-    if (picture.getAttribute('src') !== src) picture.src = src;
     pen.strokeStyle = 'rgba(18, 58, 90, .35)';
     for (let x = 0; x <= cols; x++) line(pen, x, 0, x, rows);
     for (let y = 0; y <= rows; y++) line(pen, 0, y, cols, y);
@@ -673,10 +671,10 @@ imageInput.onchange = async () => {
   if (!file) return;
   $('image-error').textContent = '';
   try {
-    if (file.size > 15 * 1024 * 1024) throw new Error('That picture is over 15 MB. Try a smaller one.');
-    const { width, height } = await createImageBitmap(file);
+    const picture = await prepare(file);
+    const { width, height } = await createImageBitmap(picture);
     const answer = await fetch('/map-image', {
-      method: 'POST', headers: { 'X-Room-Code': roomCode(), 'X-Map-ID': game.map.id }, body: file,
+      method: 'POST', headers: { 'X-Room-Code': seatOf().code, 'X-Map-ID': game.map.id }, body: picture,
     });
     if (!answer.ok) throw new Error(await answer.text());
     // Keep the number of columns, and match the rows to the picture's shape.

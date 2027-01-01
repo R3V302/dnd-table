@@ -13,7 +13,7 @@ go run .
 Open http://localhost:3000 and enter one of the two codes shown in the terminal:
 
 - The **DM code** lets you change everything. Keep it to yourself.
-- The **player code** is for your friends. They pick their name, and can change only their own characters.
+- The **player code** is for your friends. They pick a name and a PIN, and can change only their own characters.
 
 To try both at once, open the second one in a private window. Your game is saved in `data/`. Copy that folder to make a backup.
 
@@ -43,6 +43,15 @@ Open "Map settings" to make more maps and switch between them. Each map keeps it
 - **Right-click a square** and choose "The party starts here" to say where they arrive. Otherwise it's the first room.
 
 A character is only on one map at a time. Players never get the names of your maps.
+
+## Players and PINs
+
+Everybody chooses a PIN the first time, so nobody can sit down as somebody else. Their own browser remembers them, so they only need it on another device. After five wrong PINs, you have to wait.
+
+The DM has a list of players in the Party tab:
+
+- **Take off PIN** is for somebody who forgot it. They choose a new one when they join again. Until then, anybody with the player code could do that, so let them join right away.
+- **Remove** ends somebody's game and makes a new player code. The DM keeps their characters. Everybody else stays logged in.
 
 ## Levels and experience
 
@@ -205,6 +214,9 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | `things.go` | Doors, stairs and lights |
 | `vision.go` | What each player can see |
 | `combat.go` | Turns, and how far a character can walk |
+| `people.go` | Players, PINs and who is logged in |
+| `guard.go` | Stops guessing and flooding, and sends the security headers |
+| `picture.go` | Map pictures, and only the seen squares for players |
 | `monsters.go` | Monsters, damage and healing |
 | `dice.go` | Reading and rolling dice |
 | `log.go` | The log, and who may read what |
@@ -224,6 +236,8 @@ To put it on your own server, follow [deploy/README.md](deploy/README.md).
 | `web/src/camera.ts` | Moving the view, zooming and the selection box |
 | `web/src/movement.ts` | How far a token can walk, for showing it on the map |
 | `web/src/turns.ts` | The bar with everybody's turns |
+| `web/src/picture.ts` | Shows the map picture |
+| `web/src/people-admin.ts` | The DM's list of players |
 | `web/src/monsters.ts` | The monster panel and library |
 | `web/src/menu.ts` | The right-click menu |
 | `web/src/dice.ts` | The dice panel, the log and the pop-ups |

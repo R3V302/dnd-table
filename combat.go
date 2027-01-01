@@ -347,12 +347,8 @@ func (t *Table) walk(token *Token, toX, toY int, from *Player, free bool) bool {
 		entry.Moved += feet
 	}
 	t.walkThrough(token, path)
-	// Look around at every step, so you notice the rooms you walk past.
 	if t.scene.Map.Vision {
-		for _, s := range path {
-			token.X, token.Y = s.x, s.y
-			t.updateSights()
-		}
+		t.exploreAlong(token, path)
 	}
 	return true
 }

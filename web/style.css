@@ -83,7 +83,7 @@ summary::-webkit-details-marker { display: none; }
 #board[data-tool="dig"], #board[data-tool="fill"] { cursor: crosshair; touch-action: none; }
 #board[data-tool="dig"] .token, #board[data-tool="fill"] .token { pointer-events: none; opacity: .5; }
 #reach, #areas, #aim { image-rendering: pixelated; pointer-events: none; }
-#grid, #reach, #areas, #aim, #map-image { position: absolute; inset: 0; width: 100%; height: 100%; }
+#grid, #reach, #areas, #aim, #map-image, #map-squares { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .token {
   position: absolute; min-height: 0; padding: 0; margin: 2px; touch-action: none; cursor: grab;
