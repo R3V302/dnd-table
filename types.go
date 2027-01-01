@@ -104,13 +104,6 @@ type MapImage struct {
 	Type string `json:"type"`
 }
 
-// Person is a player we remember between visits. A login could be added here
-// later, without anybody losing their characters.
-type Person struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
 // Room is everything we save to disk.
 type Room struct {
 	Code       string                `json:"code"`   // lets you in as a player

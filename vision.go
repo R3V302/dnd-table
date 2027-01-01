@@ -9,9 +9,10 @@ package main
 // Squares the party has seen before are remembered, and shown in shadow.
 
 import (
-	"fmt"
 	"maps"
 	"math"
+	"strconv"
+	"strings"
 )
 
 // Distances in squares. One square is 5 feet.
@@ -85,11 +86,13 @@ func newGround(m Map) Ground {
 	return g
 }
 
-func cellKey(x, y int) string { return fmt.Sprintf("%d,%d", x, y) }
+func cellKey(x, y int) string { return strconv.Itoa(x) + "," + strconv.Itoa(y) }
 
 func parseCell(cell string) (x, y int, ok bool) {
-	_, err := fmt.Sscanf(cell, "%d,%d", &x, &y)
-	return x, y, err == nil && x >= 0 && y >= 0
+	first, second, found := strings.Cut(cell, ",")
+	x, errX := strconv.Atoi(first)
+	y, errY := strconv.Atoi(second)
+	return x, y, found && errX == nil && errY == nil && x >= 0 && y >= 0
 }
 
 func (g Ground) isOpen(x, y int) bool {
@@ -188,7 +191,7 @@ func (t *Table) updateSights() {
 		for y, row := range sight {
 			for x, level := range row {
 				if level > unknown && party[y][x] == unknown {
-					t.scene.Map.Explored = append(t.scene.Map.Explored, fmt.Sprintf("%d,%d", x, y))
+					t.scene.Map.Explored = append(t.scene.Map.Explored, cellKey(x, y))
 				}
 				party.raise(x, y, level)
 			}
@@ -202,6 +205,50 @@ func (t *Table) updateSights() {
 		sight.remember(party)
 	}
 	t.scene.partySight = party
+}
+
+// exploreAlong remembers what a character sees on the way, so you notice the
+// rooms you walk past.
+func (t *Table) exploreAlong(token *Token, path []step) {
+	c := t.room.Characters[token.CharacterID]
+	if c == nil || c.OwnerID == "" {
+		return
+	}
+	m := &t.scene.Map
+	ground := newGround(*m)
+	known := newSight(*m)
+	for _, cell := range m.Explored {
+		if x, y, ok := parseCell(cell); ok && x < m.Cols && y < m.Rows {
+			known.raise(x, y, remembered)
+		}
+	}
+	carried := c.Light
+	c.Light = false
+	others := t.lightLevels(ground)
+	c.Light = carried
+
+	walker := *token
+	for _, s := range path {
+		walker.X, walker.Y = s.x, s.y
+		light := newSight(*m)
+		for y := range light {
+			copy(light[y], others[y])
+		}
+		if carried && !token.Hidden {
+			ground.shine(light, s.x, s.y, brightLight, dimLight)
+		}
+		sight := newSight(*m)
+		lookAround(ground, light, &walker, c, sight)
+		for y, row := range sight {
+			for x, level := range row {
+				if level > unknown && known[y][x] == unknown {
+					known[y][x] = remembered
+					m.Explored = append(m.Explored, cellKey(x, y))
+				}
+			}
+		}
+	}
+	t.changed = true
 }
 
 func (s Sight) remember(party Sight) {

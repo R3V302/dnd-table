@@ -288,6 +288,18 @@ func (t *Table) cast(m Message, from *Player) {
 	}
 
 	// Everything that can stop it comes first, so nothing is spent for nothing.
+	if !from.dm && c.Stays {
+		count := 0
+		for _, area := range t.areas() {
+			if area.Caster == caster.ID {
+				count++
+			}
+		}
+		if count >= maxAreasEach {
+			t.note(from, "You have too many areas on the map. End one first.")
+			return
+		}
+	}
 	ground := newGround(t.scene.Map)
 	if c.hasCells() && !from.dm && !ground.reaches(c.Aim, caster) {
 		t.note(from, "That is too far away, or something is in between.")

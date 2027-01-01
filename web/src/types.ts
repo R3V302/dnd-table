@@ -113,6 +113,7 @@ export type LibraryMonster = Partial<Monster> & Pick<Monster, 'name' | 'kind' | 
 export interface Person {
   id: string;
   name: string;
+  hasPin: boolean;
 }
 
 // A door, stairs or a light. Players don't get secret things, and can't see
@@ -245,7 +246,8 @@ type ForEach<Extra extends { [C in Collection]: object }> =
   { [C in Collection]: { collection: C } & Extra[C] }[Collection];
 
 export type ClientMessage =
-  | { type: 'join'; code: string; personId: string; name: string }
+  | { type: 'join'; code: string; personId: string; name: string; pin: string; key: string }
+  | { type: 'resetPIN' | 'removePerson'; id: string }
   | ({ type: 'add' } & ForEach<{ [C in Collection]: { fields: Partial<Collections[C]> } }>)
   | ({ type: 'update'; id: string; on?: boolean } & ForEach<{ [C in Collection]: { fields: Partial<Collections[C]> } }>)
   | { type: 'remove'; collection: Collection; id: string }
@@ -291,8 +293,8 @@ export type ClientMessage =
   | { type: 'setInitiative'; id: string; value: number };
 
 export type ServerMessage =
-  | { type: 'whoAreYou'; people: Person[] }
-  | { type: 'welcome'; version: string; you: string; personId: string; dm: boolean; map: GameMap;
+  | { type: 'whoAreYou'; people: Person[]; problem: string }
+  | { type: 'welcome'; version: string; you: string; personId: string; dm: boolean; key: string; pictureKey: string; map: GameMap;
       tokens: Record<string, Token>; characters: Record<string, Character>;
       monsters: Record<string, Monster>; combat: Combat | null; log: LogEntry[];
       maps: MapName[]; live: string; code: string; undo: string; casts: Cast[];

@@ -119,6 +119,12 @@ ssh -t you@your-server 'sudo tar czf dnd-backup.tar.gz -C /var/lib dnd-table && 
 scp you@your-server:dnd-backup.tar.gz .
 ```
 
+## Safety
+
+- The table counts wrong codes for each visitor, and Cloudflare tells it who that is. So keep the firewall closed for everybody except Cloudflare. Otherwise visitors could pretend to be somebody else each time.
+- Keep Rocket Loader off in Cloudflare. It changes how scripts load, and the page refuses scripts that aren't its own.
+- Go fixes safety problems now and then. The `toolchain` line in `go.mod` says which version builds the table. To move on, change it and deploy again.
+
 ## When something is wrong
 
 | What you see | Where to look |

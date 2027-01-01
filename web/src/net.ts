@@ -53,18 +53,23 @@ const fieldKey = (id: string, field: string) => `${id}/${field}`;
 
 let version = '';
 let socket: WebSocket | null = null;
-let login = { code: '', personId: '', name: '' };
+let login = { code: '', personId: '', name: '', pin: '', key: '' };
+let forPictures = '';
 
-export const roomCode = () => login.code;
+export const pictureKey = () => forPictures;
+export let refusal = ''; // why we couldn't join
 
-export function join(code: string, personId: string) {
-  login = { code, personId, name: '' };
+// What to remember, so this browser can come back without asking again.
+export const seatOf = () => ({ code: login.code, personId: login.personId, key: login.key });
+
+export function join(code: string, personId: string, key: string) {
+  login = { code, personId, name: '', pin: '', key };
   connect();
 }
 
 // Answer the server's "who are you?" with a known person or a new name.
-export function sayWho(who: { personId?: string; name?: string }) {
-  login = { ...login, personId: '', name: '', ...who };
+export function sayWho(who: { personId?: string; name?: string; pin: string }) {
+  login = { ...login, personId: '', name: '', key: '', ...who };
   sendLogin();
 }
 
@@ -79,7 +84,10 @@ function connect() {
   ws.onopen = sendLogin;
   ws.onmessage = (event) => receive(JSON.parse(event.data) as ServerMessage);
   ws.onclose = (event) => {
-    if (event.code === 4001) return tell('refused');
+    if (event.code === 4001) {
+      refusal = event.reason;
+      return tell('refused');
+    }
     tell('offline');
     setTimeout(connect, 2000); // keep trying until the server is back
   };
@@ -109,7 +117,8 @@ function receive(message: ServerMessage) {
       version = message.version;
       const { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo, casts, progress, watch } = message;
       Object.assign(game, { you, personId, dm, map, tokens, characters, monsters, combat, log, maps, live, code, undo, casts, progress, watch });
-      login = { ...login, personId, name: '' }; // so reconnecting is automatic
+      login = { ...login, personId, name: '', pin: '', key: message.key }; // so reconnecting is automatic
+      forPictures = message.pictureKey;
       waiting.clear();
       tell('online');
       for (const topic of ['map', 'characters', 'monsters', 'tokens', 'combat', 'log', 'maps', 'undo', 'code', 'casts', 'progress', 'watch'] as const) tell(topic, message);

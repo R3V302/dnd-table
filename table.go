@@ -8,8 +8,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sync"
+	"time"
 )
 
 const maxItems = 200
@@ -25,6 +27,9 @@ type Table struct {
 	undo    []undoStep // newest last, see undo.go
 	undoing bool
 
+	guard    guard    // see guard.go
+	pictures pictures // see picture.go
+
 	scene *Scene // the scene that the current message is about, see scenes.go
 }
 
@@ -35,6 +40,8 @@ type Message struct {
 	Code     string `json:"code"` // join
 	PersonID string `json:"personId"`
 	Name     string `json:"name"`
+	PIN      string `json:"pin"`
+	Key      string `json:"key"` // instead of a PIN, see people.go
 
 	Collection string          `json:"collection"` // add, update, remove
 	ID         string          `json:"id"`
@@ -77,6 +84,11 @@ type object map[string]any
 func (t *Table) handle(m Message, from *Player) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if from.gone {
+		return
+	}
+	start := time.Now()
+	defer func() { from.took = time.Since(start) }()
 	t.scene = t.sceneOf(from)
 	defer t.followCharacters()
 
@@ -116,6 +128,8 @@ func (t *Table) handle(m Message, from *Player) {
 		t.undoLast()
 	case "giveXP", "dropSlain", "setStartLevel":
 		t.progressMessage(m, from)
+	case "resetPIN", "removePerson":
+		t.personMessage(m)
 	case "newCode":
 		t.newPlayerCode()
 	case "addMap", "renameMap", "viewMap", "showMap", "deleteMap":
@@ -199,6 +213,16 @@ func (t *Table) add(m Message, from *Player) {
 		if len(t.room.Characters) >= maxItems || json.Unmarshal(m.Fields, &character) != nil {
 			return
 		}
+		mine := 0
+		for _, other := range t.room.Characters {
+			if other.OwnerID == from.personID {
+				mine++
+			}
+		}
+		if !from.dm && mine >= maxPerson {
+			t.note(from, "You have too many characters. Delete one first.")
+			return
+		}
 		character.ID = id
 		character.OwnerID = from.personID // empty for the DM
 		if !from.dm {
@@ -209,6 +233,7 @@ func (t *Table) add(m Message, from *Player) {
 		character.Level = clamp(t.room.StartLevel, 1, 20)
 		character.tidy()
 		t.room.Characters[id] = &character
+		t.watch(from, &character, "", "is a new character", false)
 	case "monsters": // a new one for the DM's own list
 		monster := newMonster()
 		if !from.dm || len(t.room.Monsters) >= 20*maxItems || json.Unmarshal(m.Fields, &monster) != nil {
@@ -358,6 +383,12 @@ func (t *Table) remove(m Message, from *Player) {
 		if !from.dm && t.turnEntry(m.ID) != nil {
 			return
 		}
+		if c := t.room.Characters[token.CharacterID]; c != nil {
+			if t.isDown(from, c, "leave the map") {
+				return
+			}
+			t.watch(from, c, "", "is taken off the map", false)
+		}
 		t.undoRemoveToken(m.ID, from)
 		t.removeToken(m.ID)
 	case "characters":
@@ -365,6 +396,15 @@ func (t *Table) remove(m Message, from *Player) {
 		if !found || !t.canEditCharacter(from, character) {
 			return
 		}
+		// A new character would have all its hit points back.
+		if t.isDown(from, character, "delete the character") {
+			return
+		}
+		if !from.dm && t.isFighting(character.ID) {
+			t.note(from, "You can’t delete a character in the middle of a fight.")
+			return
+		}
+		t.watch(from, character, "", fmt.Sprintf("is deleted, with %d of %d hit points", character.HP, character.MaxHP), true)
 		t.canUndo(from, "delete "+character.Name, func() {
 			t.room.Characters[character.ID] = character
 			t.tell("characters", character.ID, nil, "")

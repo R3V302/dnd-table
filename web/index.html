@@ -18,13 +18,17 @@
     </form>
 
     <form id="who-form" hidden>
-      <h1>Who are you?</h1>
+      <h1 id="who-title">Who are you?</h1>
       <div id="known-people">
         <p>Played here before? Pick your name.</p>
         <div id="people"></div>
       </div>
-      <label>New here? Type your name <input id="new-name" required maxlength="30" autocomplete="nickname"></label>
-      <button class="primary">Join as a new player</button>
+      <label id="name-label">New here? Type your name <input id="new-name" required maxlength="30" autocomplete="username"></label>
+      <label><span id="pin-text"></span> <input id="pin" type="password" required minlength="4" maxlength="40"></label>
+      <p id="pin-help">You need it when you join on another device. Don’t use a password from somewhere else.</p>
+      <p id="who-error" role="alert"></p>
+      <button id="who-go" class="primary"></button>
+      <button id="who-back" type="button">I’m somebody else</button>
     </form>
   </main>
 
@@ -115,7 +119,7 @@
       <div id="scroller">
         <div id="space">
           <div id="board">
-            <img id="map-image" alt="" draggable="false" hidden>
+            <img id="map-image" alt="" draggable="false" hidden><canvas id="map-squares" hidden></canvas>
             <canvas id="grid"></canvas>
             <canvas id="areas"></canvas>
             <canvas id="reach"></canvas>
@@ -205,6 +209,9 @@
             <fieldset id="xp-party"><legend>Share between</legend></fieldset>
             <button id="xp-give" class="primary"></button>
           </form>
+          <h2>Players</h2>
+          <p id="no-people">Nobody has joined yet.</p>
+          <ul id="people-list" class="mobs"></ul>
           <h2>Starting level</h2>
           <label>New characters start at level <input id="start-level" type="number" inputmode="numeric" min="1" max="20"></label>
           <button id="level-all">Set everybody to this level</button>
